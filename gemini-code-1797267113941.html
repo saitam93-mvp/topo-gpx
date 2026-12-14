@@ -1,0 +1,2043 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f766e" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>TopoGPX Offline</title>
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+
+  <!-- Librerías ligeras precacheadas por sw.js -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-alt: #f1f5f9;
+      --text: #0f172a;
+      --text-muted: #64748b;
+      --border: #e2e8f0;
+      --primary: #0f766e;
+      --primary-hover: #0d9488;
+      --accent: #f97316;
+      --point-a: #10b981;
+      --point-b: #ef4444;
+      --danger: #dc2626;
+      --shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+      --radius: 16px;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0b1120;
+      --surface: #1e293b;
+      --surface-alt: #0f172a;
+      --text: #f8fafc;
+      --text-muted: #94a3b8;
+      --border: #334155;
+      --primary: #14b8a6;
+      --primary-hover: #2dd4bf;
+      --shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      overscroll-behavior: none;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      user-select: none;
+    }
+
+    /* Mapa 100% pantalla */
+    #map {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100dvh;
+      z-index: 1;
+      background: #d8e2dc;
+    }
+
+    [data-theme="dark"] #map {
+      background: #0f172a;
+    }
+
+    [data-theme="dark"] .leaflet-tile-pane {
+      filter: brightness(0.84) contrast(1.06);
+    }
+
+    .leaflet-control-attribution {
+      font-size: 9px !important;
+      opacity: 0.7;
+      background: rgba(255, 255, 255, 0.65) !important;
+    }
+
+    /* Barra superior flotante */
+    .top-bar {
+      position: fixed;
+      top: max(12px, env(safe-area-inset-top));
+      left: 12px;
+      right: 12px;
+      z-index: 1000;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .top-bar > * {
+      pointer-events: auto;
+    }
+
+    .btn-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      height: 46px;
+      padding: 0 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 600;
+      box-shadow: var(--shadow);
+      cursor: pointer;
+      transition: transform 0.1s ease, background 0.15s ease;
+    }
+
+    .btn-pill:active {
+      transform: scale(0.96);
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+      border-color: transparent;
+    }
+
+    .btn-icon {
+      width: 46px;
+      padding: 0;
+      flex-shrink: 0;
+    }
+
+    .route-chip {
+      flex: 1;
+      min-width: 0;
+      justify-content: flex-start;
+      padding: 0 14px;
+    }
+
+    .route-chip-text {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-align: left;
+    }
+
+    .offline-badge {
+      position: fixed;
+      top: calc(max(12px, env(safe-area-inset-top)) + 54px);
+      left: 12px;
+      z-index: 1000;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: #f59e0b;
+      color: #111827;
+      box-shadow: var(--shadow);
+      display: none;
+    }
+
+    .offline-badge.visible {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    /* Botones flotantes derechos (Capas, GPS, Centrar) */
+    .map-fabs {
+      position: fixed;
+      right: 12px;
+      top: calc(max(12px, env(safe-area-inset-top)) + 60px);
+      z-index: 1000;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .fab {
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 10px;
+      font-weight: 700;
+      gap: 2px;
+      transition: transform 0.1s ease, background 0.15s ease;
+    }
+
+    .fab:active {
+      transform: scale(0.94);
+    }
+
+    .fab.active {
+      background: var(--primary);
+      color: #ffffff;
+      border-color: transparent;
+    }
+
+    .fab svg {
+      width: 20px;
+      height: 20px;
+    }
+
+    /* Bottom Sheet */
+    .bottom-sheet {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 1050;
+      background: var(--surface);
+      border-top-left-radius: 22px;
+      border-top-right-radius: 22px;
+      box-shadow: 0 -6px 30px rgba(0, 0, 0, 0.22);
+      border-top: 1px solid var(--border);
+      padding-bottom: max(12px, env(safe-area-inset-bottom));
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      display: flex;
+      flex-direction: column;
+      max-height: 72dvh;
+    }
+
+    .bottom-sheet.minimized {
+      transform: translateY(calc(100% - 62px - env(safe-area-inset-bottom)));
+    }
+
+    .sheet-handle-area {
+      padding: 10px 16px 8px;
+      cursor: pointer;
+      touch-action: none;
+    }
+
+    .sheet-pill {
+      width: 42px;
+      height: 5px;
+      border-radius: 999px;
+      background: var(--border);
+      margin: 0 auto 8px;
+    }
+
+    .sheet-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .sheet-title {
+      font-size: 15px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sheet-toggle-btn {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .sheet-body {
+      padding: 4px 14px 8px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+
+    /* Estado vacío */
+    .empty-state {
+      text-align: center;
+      padding: 12px 6px 16px;
+    }
+
+    .empty-state p {
+      margin: 0 0 14px;
+      font-size: 13px;
+      color: var(--text-muted);
+      line-height: 1.4;
+    }
+
+    .big-cta {
+      width: 100%;
+      height: 52px;
+      border-radius: 14px;
+      border: none;
+      background: var(--primary);
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      cursor: pointer;
+    }
+
+    .big-cta:active {
+      opacity: 0.9;
+      transform: scale(0.99);
+    }
+
+    /* Tarjetas de métricas */
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+
+    .metric-card {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 7px 6px;
+      text-align: center;
+    }
+
+    .metric-label {
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+      margin-bottom: 2px;
+    }
+
+    .metric-value {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--text);
+      line-height: 1.2;
+    }
+
+    .metric-sub {
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-top: 1px;
+    }
+
+    .gain-txt { color: #10b981; }
+    .loss-txt { color: #ef4444; }
+
+    /* Gráfico altimétrico */
+    .chart-wrap {
+      position: relative;
+      height: 132px;
+      width: 100%;
+      margin-bottom: 8px;
+    }
+
+    /* Slider doble táctil A - B */
+    .slider-section {
+      padding: 2px 4px 6px;
+    }
+
+    .slider-labels {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .tag-a {
+      color: var(--point-a);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .tag-b {
+      color: var(--point-b);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    .dual-range {
+      position: relative;
+      height: 36px;
+      display: flex;
+      align-items: center;
+    }
+
+    .range-track {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--border);
+    }
+
+    .range-fill {
+      position: absolute;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--accent);
+    }
+
+    .dual-range input[type="range"] {
+      position: absolute;
+      left: 0;
+      width: 100%;
+      margin: 0;
+      background: transparent;
+      pointer-events: none;
+      -webkit-appearance: none;
+      appearance: none;
+      height: 36px;
+    }
+
+    .dual-range input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      pointer-events: auto;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: 3px solid #ffffff;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+      cursor: grab;
+    }
+
+    .dual-range input[type="range"]::-moz-range-thumb {
+      pointer-events: auto;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: 3px solid #ffffff;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+      cursor: grab;
+    }
+
+    #sliderA::-webkit-slider-thumb { background: var(--point-a); }
+    #sliderA::-moz-range-thumb { background: var(--point-a); }
+    #sliderB::-webkit-slider-thumb { background: var(--point-b); }
+    #sliderB::-moz-range-thumb { background: var(--point-b); }
+
+    .sheet-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 6px;
+    }
+
+    .btn-secondary {
+      flex: 1;
+      height: 40px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-secondary:active {
+      transform: scale(0.98);
+    }
+
+    /* Modales (Rutas guardadas y Descarga Offline) */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 2000;
+      background: rgba(15, 23, 42, 0.6);
+      backdrop-filter: blur(3px);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 520px;
+      max-height: 82dvh;
+      background: var(--surface);
+      border-top-left-radius: 22px;
+      border-top-right-radius: 22px;
+      padding: 18px 16px max(18px, env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      box-shadow: var(--shadow);
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .modal-header h2 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 800;
+    }
+
+    .close-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 18px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .routes-list {
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 45dvh;
+    }
+
+    .route-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      cursor: pointer;
+    }
+
+    .route-item.selected {
+      border-color: var(--primary);
+      box-shadow: inset 0 0 0 1px var(--primary);
+    }
+
+    .route-item-info {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .route-item-name {
+      font-size: 14px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .route-item-meta {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .btn-del {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      border: none;
+      background: rgba(239, 68, 68, 0.14);
+      color: var(--danger);
+      font-size: 16px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    /* Progreso descarga offline */
+    .info-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    .info-row {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 4px;
+    }
+
+    .info-row:last-child { margin-bottom: 0; }
+
+    .progress-bar-bg {
+      width: 100%;
+      height: 12px;
+      border-radius: 999px;
+      background: var(--border);
+      overflow: hidden;
+      display: none;
+    }
+
+    .progress-bar-bg.visible { display: block; }
+
+    .progress-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--primary);
+      transition: width 0.15s linear;
+    }
+
+    .btn-danger-outline {
+      width: 100%;
+      height: 44px;
+      border-radius: 12px;
+      border: 1px solid var(--danger);
+      background: transparent;
+      color: var(--danger);
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    /* Marcadores personalizados Leaflet (100% CSS, sin PNG externos) */
+    .custom-pin {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 12px;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+    }
+
+    .pin-start { background: #0f766e; }
+    .pin-end { background: #1e293b; }
+    .pin-a { background: #10b981; font-size: 13px; }
+    .pin-b { background: #ef4444; font-size: 13px; }
+    .pin-wpt { background: #3b82f6; font-size: 10px; }
+
+    .gps-dot {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #2563eb;
+      border: 3px solid #ffffff;
+      box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.35);
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      top: calc(max(12px, env(safe-area-inset-top)) + 56px);
+      left: 50%;
+      transform: translateX(-50%) translateY(-12px);
+      z-index: 3000;
+      background: #0f172a;
+      color: #ffffff;
+      padding: 10px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: var(--shadow);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      max-width: 88vw;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+
+  <!-- Mapa de fondo -->
+  <div id="map"></div>
+
+  <!-- Input de archivo oculto (sin filtro MIME estricto para evitar el bug del selector Android con .gpx) -->
+  <input type="file" id="gpxInput" class="hidden" />
+
+  <!-- Barra superior flotante -->
+  <header class="top-bar">
+    <button class="btn-pill route-chip" id="btnOpenRoutes" title="Mis rutas GPX">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
+      <span class="route-chip-text" id="topRouteName">Cargar o elegir GPX</span>
+    </button>
+
+    <button class="btn-pill btn-icon" id="btnOfflineModal" title="Descargar mapa offline">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+    </button>
+
+    <button class="btn-pill btn-icon" id="btnTheme" title="Modo oscuro">
+      <svg id="themeIcon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+    </button>
+  </header>
+
+  <div class="offline-badge" id="offlineBadge">● Sin conexión (Modo Offline)</div>
+
+  <!-- Botones flotantes del mapa -->
+  <div class="map-fabs">
+    <button class="fab" id="btnLayerToggle" title="Cambiar capa base">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+      <span id="layerLabel">TOPO</span>
+    </button>
+
+    <button class="fab" id="btnGps" title="Mi ubicación GPS">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg>
+      <span>GPS</span>
+    </button>
+
+    <button class="fab hidden" id="btnFitRoute" title="Centrar en la ruta">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+      <span>RUTA</span>
+    </button>
+  </div>
+
+  <!-- Panel Inferior (Bottom Sheet) -->
+  <section class="bottom-sheet" id="bottomSheet">
+    <div class="sheet-handle-area" id="sheetHandle">
+      <div class="sheet-pill"></div>
+      <div class="sheet-header">
+        <div class="sheet-title" id="sheetTitle">TopoGPX Offline</div>
+        <button class="sheet-toggle-btn" id="btnToggleSheet">Minimizar</button>
+      </div>
+    </div>
+
+    <div class="sheet-body">
+      <!-- Estado sin ruta -->
+      <div class="empty-state" id="emptyState">
+        <p>Carga un archivo <strong>.gpx</strong> desde tu celular para analizar el perfil altimétrico por tramos y descargar el mapa para usar sin señal.</p>
+        <button class="big-cta" id="btnLoadGpxMain">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          Cargar archivo GPX
+        </button>
+      </div>
+
+      <!-- Panel de análisis de ruta -->
+      <div id="analysisPanel" class="hidden">
+        <div class="metrics-grid">
+          <div class="metric-card">
+            <div class="metric-label">Distancia</div>
+            <div class="metric-value" id="mDist">0.0 km</div>
+            <div class="metric-sub" id="mRangeSub">Total</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-label">Desnivel</div>
+            <div class="metric-value gain-txt" id="mGain">+0 m</div>
+            <div class="metric-sub loss-txt" id="mLoss">-0 m</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-label">Altitud</div>
+            <div class="metric-value" id="mMax">-- m</div>
+            <div class="metric-sub" id="mMin">Min -- m</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-label">Pendiente</div>
+            <div class="metric-value" id="mSlope">0.0%</div>
+            <div class="metric-sub">Promedio</div>
+          </div>
+        </div>
+
+        <div class="chart-wrap">
+          <canvas id="elevChart"></canvas>
+        </div>
+
+        <div class="slider-section">
+          <div class="slider-labels">
+            <span class="tag-a"><span class="dot" style="background:var(--point-a)"></span> A: <span id="lblA">0.0 km</span></span>
+            <span class="tag-b">B: <span id="lblB">0.0 km</span> <span class="dot" style="background:var(--point-b)"></span></span>
+          </div>
+
+          <div class="dual-range">
+            <div class="range-track"></div>
+            <div class="range-fill" id="rangeFill"></div>
+            <input type="range" id="sliderA" min="0" max="100" value="0" step="1" aria-label="Punto A" />
+            <input type="range" id="sliderB" min="0" max="100" value="100" step="1" aria-label="Punto B" />
+          </div>
+        </div>
+
+        <div class="sheet-actions">
+          <button class="btn-secondary" id="btnResetSelection">Ver ruta completa</button>
+          <button class="btn-secondary" id="btnZoomSegment">Zoom al tramo A–B</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Modal: Mis Rutas Guardadas -->
+  <div class="modal-backdrop" id="routesModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>Mis rutas GPX</h2>
+        <button class="close-btn" data-close="routesModal">&times;</button>
+      </div>
+
+      <button class="big-cta" id="btnLoadGpxModal">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        Importar nuevo archivo .GPX
+      </button>
+
+      <div class="routes-list" id="routesList"></div>
+    </div>
+  </div>
+
+  <!-- Modal: Descarga de Mapa Offline -->
+  <div class="modal-backdrop" id="offlineModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>Mapa Offline (Zoom 11–15)</h2>
+        <button class="close-btn" data-close="offlineModal">&times;</button>
+      </div>
+
+      <div class="info-box">
+        <div class="info-row"><span>Capa activa:</span><strong id="offLayerName">OpenTopoMap</strong></div>
+        <div class="info-row"><span>Ruta seleccionada:</span><strong id="offRouteName">Ninguna</strong></div>
+        <div class="info-row"><span>Cuadrantes estimados (z11–15):</span><strong id="offTileEstimate">--</strong></div>
+        <div class="info-row"><span>Peso estimado descarga:</span><strong id="offSizeEstimate">--</strong></div>
+        <hr style="border:none;border-top:1px solid var(--border);margin:8px 0;" />
+        <div class="info-row"><span>Caché actual en el teléfono:</span><strong id="offCacheCurrent">Calculando...</strong></div>
+      </div>
+
+      <div class="progress-bar-bg" id="dlProgressWrap">
+        <div class="progress-bar-fill" id="dlProgressFill"></div>
+      </div>
+      <div id="dlStatusText" style="font-size:12px;color:var(--text-muted);text-align:center;" class="hidden"></div>
+
+      <button class="big-cta" id="btnStartDownload">Descargar cuadrantes de la ruta</button>
+      <button class="btn-secondary hidden" id="btnCancelDownload" style="flex:none;height:44px;">Cancelar descarga</button>
+      <button class="btn-danger-outline" id="btnClearTiles">Borrar caché de mapas offline</button>
+    </div>
+  </div>
+
+  <!-- Toast de notificaciones -->
+  <div class="toast" id="toast"></div>
+
+  <script>
+    /* =========================================================================
+       1. REGISTRO DEL SERVICE WORKER Y ESTADO OFFLINE
+       ========================================================================= */
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch((err) => {
+          console.warn('Error al registrar SW:', err);
+        });
+      });
+    }
+
+    const offlineBadge = document.getElementById('offlineBadge');
+    function updateOnlineStatus() {
+      offlineBadge.classList.toggle('visible', !navigator.onLine);
+    }
+    window.addEventListener('online', updateOnlineStatus);
+    window.addEventListener('offline', updateOnlineStatus);
+    updateOnlineStatus();
+
+    /* =========================================================================
+       2. INDEXEDDB (RUTAS GPX + TILES OFFLINE)
+       ========================================================================= */
+    const DB_NAME = 'TopoGPX_DB';
+    const DB_VERSION = 1;
+
+    function openDB() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, DB_VERSION);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains('routes')) {
+            db.createObjectStore('routes', { keyPath: 'id' });
+          }
+          if (!db.objectStoreNames.contains('tiles')) {
+            db.createObjectStore('tiles', { keyPath: 'key' });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    const dbPromise = openDB();
+
+    async function idbGet(store, key) {
+      const db = await dbPromise;
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(store, 'readonly');
+        const req = tx.objectStore(store).get(key);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function idbPut(store, value) {
+      const db = await dbPromise;
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(store, 'readwrite');
+        tx.objectStore(store).put(value);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    async function idbGetAll(store) {
+      const db = await dbPromise;
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(store, 'readonly');
+        const req = tx.objectStore(store).getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function idbDelete(store, key) {
+      const db = await dbPromise;
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(store, 'readwrite');
+        tx.objectStore(store).delete(key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    async function idbClear(store) {
+      const db = await dbPromise;
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(store, 'readwrite');
+        tx.objectStore(store).clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    async function getTilesCacheStats() {
+      const db = await dbPromise;
+      return new Promise((resolve, reject) => {
+        let count = 0;
+        let bytes = 0;
+        const tx = db.transaction('tiles', 'readonly');
+        const req = tx.objectStore('tiles').openCursor();
+        req.onsuccess = (e) => {
+          const cursor = e.target.result;
+          if (cursor) {
+            count++;
+            bytes += cursor.value.size || (cursor.value.blob ? cursor.value.blob.size : 0);
+            cursor.continue();
+          } else {
+            resolve({ count, bytes });
+          }
+        };
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    /* =========================================================================
+       3. CONFIGURACIÓN DEL MAPA LEAFLET + CAPA OFFLINE DESDE INDEXEDDB
+       ========================================================================= */
+    const TILE_LAYERS_CONFIG = {
+      topo: {
+        id: 'topo',
+        label: 'TOPO',
+        name: 'OpenTopoMap',
+        url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+        subdomains: ['a', 'b', 'c'],
+        maxZoom: 17,
+        maxNativeZoom: 15,
+        avgKB: 32,
+        attribution: '© OpenStreetMap, © OpenTopoMap'
+      },
+      osm: {
+        id: 'osm',
+        label: 'OSM',
+        name: 'OpenStreetMap',
+        url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        subdomains: [],
+        maxZoom: 18,
+        maxNativeZoom: 17,
+        avgKB: 22,
+        attribution: '© OpenStreetMap'
+      }
+    };
+
+    const OfflineTileLayer = L.TileLayer.extend({
+      createTile: function (coords, done) {
+        const tile = document.createElement('img');
+        tile.alt = '';
+        tile.setAttribute('role', 'presentation');
+        tile.crossOrigin = 'anonymous';
+
+        const key = `${this.options.layerId}/${coords.z}/${coords.x}/${coords.y}`;
+        const networkUrl = this.getTileUrl(coords);
+
+        idbGet('tiles', key).then((record) => {
+          if (record && record.blob) {
+            const objUrl = URL.createObjectURL(record.blob);
+            tile.onload = () => {
+              URL.revokeObjectURL(objUrl);
+              done(null, tile);
+            };
+            tile.onerror = () => {
+              URL.revokeObjectURL(objUrl);
+              done(null, tile);
+            };
+            tile.src = objUrl;
+          } else {
+            tile.onload = () => done(null, tile);
+            tile.onerror = (err) => done(err, tile);
+            tile.src = networkUrl;
+          }
+        }).catch(() => {
+          tile.onload = () => done(null, tile);
+          tile.onerror = (err) => done(err, tile);
+          tile.src = networkUrl;
+        });
+
+        return tile;
+      }
+    });
+
+    const map = L.map('map', {
+      zoomControl: false,
+      attributionControl: true
+    }).setView([-33.45, -70.66], 6);
+
+    map.attributionControl.setPrefix('');
+
+    const leafletLayers = {
+      topo: new OfflineTileLayer(TILE_LAYERS_CONFIG.topo.url, {
+        layerId: 'topo',
+        subdomains: TILE_LAYERS_CONFIG.topo.subdomains,
+        maxZoom: TILE_LAYERS_CONFIG.topo.maxZoom,
+        maxNativeZoom: TILE_LAYERS_CONFIG.topo.maxNativeZoom,
+        attribution: TILE_LAYERS_CONFIG.topo.attribution
+      }),
+      osm: new OfflineTileLayer(TILE_LAYERS_CONFIG.osm.url, {
+        layerId: 'osm',
+        maxZoom: TILE_LAYERS_CONFIG.osm.maxZoom,
+        maxNativeZoom: TILE_LAYERS_CONFIG.osm.maxNativeZoom,
+        attribution: TILE_LAYERS_CONFIG.osm.attribution
+      })
+    };
+
+    let activeLayerId = localStorage.getItem('topogpx_layer') || 'topo';
+    leafletLayers[activeLayerId].addTo(map);
+    document.getElementById('layerLabel').textContent = TILE_LAYERS_CONFIG[activeLayerId].label;
+
+    const routeGroup = L.layerGroup().addTo(map);
+    const segmentGroup = L.layerGroup().addTo(map);
+    const gpsGroup = L.layerGroup().addTo(map);
+
+    /* =========================================================================
+       4. ESTADO GLOBAL DE LA APP
+       ========================================================================= */
+    let currentRoute = null;
+    let idxA = 0;
+    let idxB = 0;
+    let elevChart = null;
+    let markerA = null;
+    let markerB = null;
+    let segmentLine = null;
+    let gpsWatchId = null;
+    let gpsMarker = null;
+    let gpsCircle = null;
+    let downloadController = null;
+
+    /* =========================================================================
+       5. PARSEO DE GPX Y CÁLCULOS GEOGRÁFICOS (100% LOCAL)
+       ========================================================================= */
+    function haversineKm(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const dLat = ((lat2 - lat1) * Math.PI) / 180;
+      const dLon = ((lon2 - lon1) * Math.PI) / 180;
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos((lat1 * Math.PI) / 180) *
+          Math.cos((lat2 * Math.PI) / 180) *
+          Math.sin(dLon / 2) ** 2;
+      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function parseGPX(xmlText, fileName) {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(xmlText, 'application/xml');
+      if (doc.querySelector('parsererror')) {
+        throw new Error('El archivo no es un XML/GPX válido.');
+      }
+
+      let rawPts = Array.from(doc.getElementsByTagName('trkpt'));
+      if (rawPts.length === 0) {
+        rawPts = Array.from(doc.getElementsByTagName('rtept'));
+      }
+      if (rawPts.length < 2) {
+        throw new Error('El GPX no contiene suficientes puntos de ruta.');
+      }
+
+      const nameNode =
+        doc.querySelector('trk > name') ||
+        doc.querySelector('metadata > name') ||
+        doc.querySelector('rte > name');
+      const name = (nameNode && nameNode.textContent.trim()) || fileName.replace(/\.gpx$/i, '');
+
+      const points = [];
+      let cumDist = 0;
+      let hasEle = false;
+
+      for (let i = 0; i < rawPts.length; i++) {
+        const pt = rawPts[i];
+        const lat = parseFloat(pt.getAttribute('lat'));
+        const lon = parseFloat(pt.getAttribute('lon'));
+        if (Number.isNaN(lat) || Number.isNaN(lon)) continue;
+
+        const eleNode = pt.getElementsByTagName('ele')[0];
+        const ele = eleNode ? parseFloat(eleNode.textContent) : null;
+        if (ele !== null && !Number.isNaN(ele)) hasEle = true;
+
+        if (points.length > 0) {
+          const prev = points[points.length - 1];
+          cumDist += haversineKm(prev.lat, prev.lon, lat, lon);
+        }
+
+        points.push({
+          lat,
+          lon,
+          ele: ele !== null && !Number.isNaN(ele) ? Math.round(ele * 10) / 10 : null,
+          dist: Math.round(cumDist * 10000) / 10000
+        });
+      }
+
+      // Extraer waypoints
+      const wptNodes = Array.from(doc.getElementsByTagName('wpt'));
+      const waypoints = wptNodes
+        .map((w) => {
+          const lat = parseFloat(w.getAttribute('lat'));
+          const lon = parseFloat(w.getAttribute('lon'));
+          if (Number.isNaN(lat) || Number.isNaN(lon)) return null;
+          const wName = w.getElementsByTagName('name')[0]?.textContent?.trim() || 'Waypoint';
+          const wDesc =
+            w.getElementsByTagName('desc')[0]?.textContent?.trim() ||
+            w.getElementsByTagName('cmt')[0]?.textContent?.trim() ||
+            '';
+          return { lat, lon, name: wName, desc: wDesc };
+        })
+        .filter(Boolean);
+
+      const fullMetrics = computeSegmentMetrics(points, 0, points.length - 1);
+
+      return {
+        id: 'route_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+        name,
+        createdAt: Date.now(),
+        hasEle,
+        points,
+        waypoints,
+        totalDist: fullMetrics.dist,
+        totalGain: fullMetrics.gain
+      };
+    }
+
+    /**
+     * Métricas del tramo [a..b] con filtro de histéresis de 3 metros
+     * para eliminar el ruido vertical del GPS sin perder ascensos suaves.
+     */
+    function computeSegmentMetrics(points, a, b) {
+      const start = Math.max(0, Math.min(a, b));
+      const end = Math.min(points.length - 1, Math.max(a, b));
+      const dist = Math.max(0, points[end].dist - points[start].dist);
+
+      let gain = 0;
+      let loss = 0;
+      let minEle = Infinity;
+      let maxEle = -Infinity;
+      let lastRefEle = null;
+      let firstValidEle = null;
+      let lastValidEle = null;
+      const THRESHOLD_M = 3.0;
+
+      for (let i = start; i <= end; i++) {
+        const ele = points[i].ele;
+        if (ele === null) continue;
+
+        if (ele < minEle) minEle = ele;
+        if (ele > maxEle) maxEle = ele;
+
+        if (firstValidEle === null) firstValidEle = ele;
+        lastValidEle = ele;
+
+        if (lastRefEle === null) {
+          lastRefEle = ele;
+          continue;
+        }
+
+        const diff = ele - lastRefEle;
+        if (diff >= THRESHOLD_M) {
+          gain += diff;
+          lastRefEle = ele;
+        } else if (diff <= -THRESHOLD_M) {
+          loss += Math.abs(diff);
+          lastRefEle = ele;
+        }
+      }
+
+      const hasEle = firstValidEle !== null;
+      const distMeters = dist * 1000;
+      const slope =
+        hasEle && distMeters > 5
+          ? ((lastValidEle - firstValidEle) / distMeters) * 100
+          : 0;
+
+      return {
+        dist,
+        gain: Math.round(gain),
+        loss: Math.round(loss),
+        minEle: hasEle ? Math.round(minEle) : null,
+        maxEle: hasEle ? Math.round(maxEle) : null,
+        slope
+      };
+    }
+
+    /* =========================================================================
+       6. RENDERIZADO DE RUTA, GRÁFICO Y SINCRONIZACIÓN A–B
+       ========================================================================= */
+    function makePinIcon(label, className, size = 26) {
+      return L.divIcon({
+        className: '',
+        html: `<div class="custom-pin ${className}" style="width:${size}px;height:${size}px;">${label}</div>`,
+        iconSize: [size, size],
+        iconAnchor: [size / 2, size / 2]
+      });
+    }
+
+    function loadRouteToView(route) {
+      currentRoute = route;
+      localStorage.setItem('topogpx_last_route', route.id);
+
+      document.getElementById('topRouteName').textContent = route.name;
+      document.getElementById('sheetTitle').textContent = route.name;
+      document.getElementById('emptyState').classList.add('hidden');
+      document.getElementById('analysisPanel').classList.remove('hidden');
+      document.getElementById('btnFitRoute').classList.remove('hidden');
+
+      // Dibujar ruta base y waypoints
+      routeGroup.clearLayers();
+      segmentGroup.clearLayers();
+
+      const latLngs = route.points.map((p) => [p.lat, p.lon]);
+      const baseLine = L.polyline(latLngs, {
+        color: '#2563eb',
+        weight: 4,
+        opacity: 0.55
+      }).addTo(routeGroup);
+
+      // Marcadores Inicio y Fin
+      const pStart = route.points[0];
+      const pEnd = route.points[route.points.length - 1];
+      L.marker([pStart.lat, pStart.lon], { icon: makePinIcon('I', 'pin-start', 24) })
+        .bindPopup(`<strong>Inicio</strong><br>${pStart.ele !== null ? Math.round(pStart.ele) + ' m' : ''}`)
+        .addTo(routeGroup);
+
+      L.marker([pEnd.lat, pEnd.lon], { icon: makePinIcon('F', 'pin-end', 24) })
+        .bindPopup(`<strong>Fin</strong><br>${route.totalDist.toFixed(2)} km`)
+        .addTo(routeGroup);
+
+      // Waypoints
+      route.waypoints.forEach((w) => {
+        L.marker([w.lat, w.lon], { icon: makePinIcon('W', 'pin-wpt', 20) })
+          .bindPopup(`<strong>${escapeHtml(w.name)}</strong>${w.desc ? '<br>' + escapeHtml(w.desc) : ''}`)
+          .addTo(routeGroup);
+      });
+
+      // Inicializar sliders A y B
+      idxA = 0;
+      idxB = route.points.length - 1;
+      const sliderA = document.getElementById('sliderA');
+      const sliderB = document.getElementById('sliderB');
+      sliderA.min = 0;
+      sliderA.max = idxB;
+      sliderA.value = 0;
+      sliderB.min = 0;
+      sliderB.max = idxB;
+      sliderB.value = idxB;
+
+      // Crear tramo resaltado + marcadores A y B
+      segmentLine = L.polyline(latLngs, {
+        color: '#f97316',
+        weight: 6,
+        opacity: 0.95
+      }).addTo(segmentGroup);
+
+      markerA = L.marker([pStart.lat, pStart.lon], {
+        icon: makePinIcon('A', 'pin-a', 28),
+        zIndexOffset: 500
+      }).addTo(segmentGroup);
+
+      markerB = L.marker([pEnd.lat, pEnd.lon], {
+        icon: makePinIcon('B', 'pin-b', 28),
+        zIndexOffset: 500
+      }).addTo(segmentGroup);
+
+      // Centrar mapa compensando el Bottom Sheet
+      map.fitBounds(baseLine.getBounds(), {
+        paddingTopLeft: [24, 70],
+        paddingBottomRight: [24, 290]
+      });
+
+      initElevationChart(route);
+      updateSegmentSelection();
+      setSheetMinimized(false);
+    }
+
+    function downsamplePoints(points, startIdx, endIdx, maxSamples = 320) {
+      const len = endIdx - startIdx + 1;
+      if (len <= maxSamples) {
+        const out = [];
+        for (let i = startIdx; i <= endIdx; i++) {
+          if (points[i].ele !== null) out.push({ x: points[i].dist, y: points[i].ele });
+        }
+        return out;
+      }
+      const step = (len - 1) / (maxSamples - 1);
+      const out = [];
+      for (let s = 0; s < maxSamples; s++) {
+        const idx = Math.round(startIdx + s * step);
+        const p = points[idx];
+        if (p && p.ele !== null) out.push({ x: p.dist, y: p.ele });
+      }
+      return out;
+    }
+
+    // Plugin ligero de Chart.js para dibujar líneas verticales A y B
+    const abMarkersPlugin = {
+      id: 'abMarkers',
+      afterDatasetsDraw(chart) {
+        if (!currentRoute) return;
+        const { ctx, chartArea, scales } = chart;
+        if (!chartArea || !scales.x) return;
+
+        const distA = currentRoute.points[idxA]?.dist ?? 0;
+        const distB = currentRoute.points[idxB]?.dist ?? 0;
+        const xA = scales.x.getPixelForValue(distA);
+        const xB = scales.x.getPixelForValue(distB);
+
+        ctx.save();
+        // Sombreado sutil del rango
+        ctx.fillStyle = 'rgba(249, 115, 22, 0.12)';
+        ctx.fillRect(xA, chartArea.top, Math.max(0, xB - xA), chartArea.bottom - chartArea.top);
+
+        // Línea A
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(xA, chartArea.top);
+        ctx.lineTo(xA, chartArea.bottom);
+        ctx.stroke();
+
+        // Línea B
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(xB, chartArea.top);
+        ctx.lineTo(xB, chartArea.bottom);
+        ctx.stroke();
+        ctx.restore();
+      }
+    };
+
+    function initElevationChart(route) {
+      const ctx = document.getElementById('elevChart').getContext('2d');
+      if (elevChart) elevChart.destroy();
+
+      const fullData = downsamplePoints(route.points, 0, route.points.length - 1, 350);
+      const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      const gridColor = isDark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.08)';
+      const tickColor = isDark ? '#94a3b8' : '#64748b';
+
+      elevChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          datasets: [
+            {
+              label: 'Ruta',
+              data: fullData,
+              borderColor: isDark ? '#475569' : '#94a3b8',
+              backgroundColor: isDark ? 'rgba(71, 85, 105, 0.2)' : 'rgba(148, 163, 184, 0.18)',
+              borderWidth: 1.5,
+              fill: true,
+              pointRadius: 0,
+              tension: 0.15
+            },
+            {
+              label: 'Tramo A-B',
+              data: fullData,
+              borderColor: '#f97316',
+              backgroundColor: 'rgba(249, 115, 22, 0.28)',
+              borderWidth: 2.5,
+              fill: true,
+              pointRadius: 0,
+              tension: 0.15
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          interaction: { mode: 'nearest', intersect: false },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              enabled: true,
+              displayColors: false,
+              callbacks: {
+                title: (items) => `${Number(items[0].parsed.x).toFixed(2)} km`,
+                label: (item) => `${Math.round(item.parsed.y)} m s.n.m.`
+              }
+            }
+          },
+          scales: {
+            x: {
+              type: 'linear',
+              min: 0,
+              max: Math.max(0.01, route.totalDist),
+              grid: { color: gridColor },
+              ticks: {
+                color: tickColor,
+                maxTicksLimit: 6,
+                font: { size: 10 },
+                callback: (v) => `${Number(v).toFixed(1)}k`
+              }
+            },
+            y: {
+              grid: { color: gridColor },
+              ticks: {
+                color: tickColor,
+                maxTicksLimit: 4,
+                font: { size: 10 },
+                callback: (v) => `${Math.round(v)}m`
+              }
+            }
+          }
+        },
+        plugins: [abMarkersPlugin]
+      });
+    }
+
+    let rafPending = false;
+    function scheduleSegmentUpdate() {
+      if (rafPending) return;
+      rafPending = true;
+      requestAnimationFrame(() => {
+        rafPending = false;
+        updateSegmentSelection();
+      });
+    }
+
+    function updateSegmentSelection() {
+      if (!currentRoute) return;
+      const pts = currentRoute.points;
+      const maxIdx = pts.length - 1;
+
+      // Actualizar barra visual del slider doble
+      const pctA = maxIdx > 0 ? (idxA / maxIdx) * 100 : 0;
+      const pctB = maxIdx > 0 ? (idxB / maxIdx) * 100 : 100;
+      const rangeFill = document.getElementById('rangeFill');
+      rangeFill.style.left = pctA + '%';
+      rangeFill.style.width = Math.max(0, pctB - pctA) + '%';
+
+      const pA = pts[idxA];
+      const pB = pts[idxB];
+      document.getElementById('lblA').textContent =
+        `${pA.dist.toFixed(2)} km${pA.ele !== null ? ' · ' + Math.round(pA.ele) + 'm' : ''}`;
+      document.getElementById('lblB').textContent =
+        `${pB.dist.toFixed(2)} km${pB.ele !== null ? ' · ' + Math.round(pB.ele) + 'm' : ''}`;
+
+      // Actualizar métricas
+      const m = computeSegmentMetrics(pts, idxA, idxB);
+      const isFull = idxA === 0 && idxB === maxIdx;
+
+      document.getElementById('mDist').textContent = `${m.dist.toFixed(2)} km`;
+      document.getElementById('mRangeSub').textContent = isFull ? 'Ruta total' : 'Tramo A–B';
+      document.getElementById('mGain').textContent = `+${m.gain} m`;
+      document.getElementById('mLoss').textContent = `-${m.loss} m`;
+      document.getElementById('mMax').textContent = m.maxEle !== null ? `${m.maxEle} m` : '-- m';
+      document.getElementById('mMin').textContent = m.minEle !== null ? `Min ${m.minEle} m` : 'Sin elev.';
+      const sign = m.slope > 0.05 ? '+' : '';
+      document.getElementById('mSlope').textContent = `${sign}${m.slope.toFixed(1)}%`;
+
+      // Actualizar tramo y marcadores en el mapa
+      const segLatLngs = [];
+      for (let i = idxA; i <= idxB; i++) {
+        segLatLngs.push([pts[i].lat, pts[i].lon]);
+      }
+      segmentLine.setLatLngs(segLatLngs);
+      markerA.setLatLng([pA.lat, pA.lon]);
+      markerB.setLatLng([pB.lat, pB.lon]);
+
+      // Actualizar serie resaltada en Chart.js
+      if (elevChart) {
+        elevChart.data.datasets[1].data = downsamplePoints(pts, idxA, idxB, 250);
+        elevChart.update('none');
+      }
+    }
+
+    // Eventos del slider doble
+    const sliderAEl = document.getElementById('sliderA');
+    const sliderBEl = document.getElementById('sliderB');
+
+    sliderAEl.addEventListener('input', () => {
+      let val = parseInt(sliderAEl.value, 10);
+      if (val >= idxB) {
+        val = Math.max(0, idxB - 1);
+        sliderAEl.value = val;
+      }
+      idxA = val;
+      scheduleSegmentUpdate();
+    });
+
+    sliderBEl.addEventListener('input', () => {
+      let val = parseInt(sliderBEl.value, 10);
+      if (val <= idxA) {
+        val = Math.min(currentRoute.points.length - 1, idxA + 1);
+        sliderBEl.value = val;
+      }
+      idxB = val;
+      scheduleSegmentUpdate();
+    });
+
+    document.getElementById('btnResetSelection').addEventListener('click', () => {
+      if (!currentRoute) return;
+      idxA = 0;
+      idxB = currentRoute.points.length - 1;
+      sliderAEl.value = idxA;
+      sliderBEl.value = idxB;
+      updateSegmentSelection();
+      fitCurrentRoute();
+    });
+
+    document.getElementById('btnZoomSegment').addEventListener('click', () => {
+      if (!segmentLine) return;
+      map.fitBounds(segmentLine.getBounds(), {
+        paddingTopLeft: [30, 75],
+        paddingBottomRight: [30, 290]
+      });
+    });
+
+    function fitCurrentRoute() {
+      if (!currentRoute) return;
+      const latLngs = currentRoute.points.map((p) => [p.lat, p.lon]);
+      map.fitBounds(L.latLngBounds(latLngs), {
+        paddingTopLeft: [24, 70],
+        paddingBottomRight: [24, 290]
+      });
+    }
+
+    /* =========================================================================
+       7. DESCARGA DE TILES OFFLINE POR CORREDOR DE RUTA (ZOOMS 11–15)
+       ========================================================================= */
+    function latLonToTile(lat, lon, z) {
+      const n = 2 ** z;
+      const x = Math.floor(((lon + 180) / 360) * n);
+      const latRad = (lat * Math.PI) / 180;
+      const y = Math.floor(
+        ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n
+      );
+      return { x, y };
+    }
+
+    function computeCorridorTiles(route, minZoom = 11, maxZoom = 15) {
+      const tilesMap = new Map();
+      const pts = route.points;
+
+      for (let z = minZoom; z <= maxZoom; z++) {
+        const margin = 1; // 1 cuadrante de margen a cada lado (~1 a 4 km extra según zoom)
+        const maxTile = 2 ** z - 1;
+
+        // Muestrear puntos cada ~300 m para cubrir el corredor sin repetir cálculos
+        let lastDist = -1;
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i];
+          if (i !== 0 && i !== pts.length - 1 && p.dist - lastDist < 0.3) continue;
+          lastDist = p.dist;
+
+          const center = latLonToTile(p.lat, p.lon, z);
+          for (let dx = -margin; dx <= margin; dx++) {
+            for (let dy = -margin; dy <= margin; dy++) {
+              const x = center.x + dx;
+              const y = center.y + dy;
+              if (x >= 0 && x <= maxTile && y >= 0 && y <= maxTile) {
+                const k = `${z}/${x}/${y}`;
+                if (!tilesMap.has(k)) tilesMap.set(k, { z, x, y });
+              }
+            }
+          }
+        }
+      }
+      return Array.from(tilesMap.values());
+    }
+
+    function buildTileUrl(layerId, z, x, y) {
+      const cfg = TILE_LAYERS_CONFIG[layerId];
+      let url = cfg.url.replace('{z}', z).replace('{x}', x).replace('{y}', y);
+      if (cfg.subdomains.length > 0) {
+        const s = cfg.subdomains[(x + y) % cfg.subdomains.length];
+        url = url.replace('{s}', s);
+      }
+      return url;
+    }
+
+    async function refreshOfflineModalInfo() {
+      const cfg = TILE_LAYERS_CONFIG[activeLayerId];
+      document.getElementById('offLayerName').textContent = cfg.name;
+      document.getElementById('offRouteName').textContent = currentRoute ? currentRoute.name : 'Carga un GPX primero';
+
+      const btnStart = document.getElementById('btnStartDownload');
+      if (currentRoute) {
+        const tiles = computeCorridorTiles(currentRoute, 11, 15);
+        const estMB = ((tiles.length * cfg.avgKB) / 1024).toFixed(1);
+        document.getElementById('offTileEstimate').textContent = `${tiles.length} tiles`;
+        document.getElementById('offSizeEstimate').textContent = `~${estMB} MB`;
+        btnStart.disabled = false;
+        btnStart.style.opacity = '1';
+      } else {
+        document.getElementById('offTileEstimate').textContent = '--';
+        document.getElementById('offSizeEstimate').textContent = '--';
+        btnStart.disabled = true;
+        btnStart.style.opacity = '0.5';
+      }
+
+      const stats = await getTilesCacheStats();
+      const mb = (stats.bytes / (1024 * 1024)).toFixed(2);
+      document.getElementById('offCacheCurrent').textContent = `${stats.count} tiles (${mb} MB)`;
+    }
+
+    document.getElementById('btnStartDownload').addEventListener('click', async () => {
+      if (!currentRoute) return;
+      if (!navigator.onLine) {
+        showToast('Necesitas conexión para descargar los cuadrantes.');
+        return;
+      }
+
+      const layerId = activeLayerId;
+      const tiles = computeCorridorTiles(currentRoute, 11, 15);
+      const total = tiles.length;
+
+      const btnStart = document.getElementById('btnStartDownload');
+      const btnCancel = document.getElementById('btnCancelDownload');
+      const barWrap = document.getElementById('dlProgressWrap');
+      const barFill = document.getElementById('dlProgressFill');
+      const statusTxt = document.getElementById('dlStatusText');
+
+      btnStart.classList.add('hidden');
+      btnCancel.classList.remove('hidden');
+      barWrap.classList.add('visible');
+      statusTxt.classList.remove('hidden');
+
+      downloadController = new AbortController();
+      let doneCount = 0;
+      let downloadedBytes = 0;
+      let skipped = 0;
+      let failed = 0;
+
+      const CONCURRENCY = 3;
+      let pointer = 0;
+
+      async function worker() {
+        while (pointer < total && !downloadController.signal.aborted) {
+          const item = tiles[pointer++];
+          const key = `${layerId}/${item.z}/${item.x}/${item.y}`;
+
+          try {
+            const existing = await idbGet('tiles', key);
+            if (existing) {
+              skipped++;
+            } else {
+              const url = buildTileUrl(layerId, item.z, item.x, item.y);
+              const res = await fetch(url, { mode: 'cors', signal: downloadController.signal });
+              if (!res.ok) throw new Error('HTTP ' + res.status);
+              const blob = await res.blob();
+              downloadedBytes += blob.size;
+              await idbPut('tiles', { key, layerId, blob, size: blob.size });
+              // Pequeña pausa amigable para no saturar los servidores OSM/Topo
+              await new Promise((r) => setTimeout(r, 70));
+            }
+          } catch (err) {
+            if (downloadController.signal.aborted) break;
+            failed++;
+          }
+
+          doneCount++;
+          const pct = Math.round((doneCount / total) * 100);
+          barFill.style.width = pct + '%';
+          const dlMB = (downloadedBytes / (1024 * 1024)).toFixed(2);
+          statusTxt.textContent = `${doneCount}/${total} (${pct}%) · +${dlMB} MB${skipped ? ` · ${skipped} ya guardados` : ''}`;
+        }
+      }
+
+      await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()));
+
+      const aborted = downloadController.signal.aborted;
+      downloadController = null;
+      btnStart.classList.remove('hidden');
+      btnCancel.classList.add('hidden');
+
+      await refreshOfflineModalInfo();
+
+      if (aborted) {
+        statusTxt.textContent = 'Descarga cancelada. Lo descargado quedó guardado.';
+        showToast('Descarga pausada');
+      } else {
+        statusTxt.textContent = failed > 0
+          ? `Listo con ${failed} cuadrantes omitidos por red.`
+          : 'Mapa listo para usar 100% sin señal.';
+        showToast('Mapa offline guardado');
+        leafletLayers[activeLayerId].redraw();
+      }
+    });
+
+    document.getElementById('btnCancelDownload').addEventListener('click', () => {
+      if (downloadController) downloadController.abort();
+    });
+
+    document.getElementById('btnClearTiles').addEventListener('click', async () => {
+      if (!confirm('¿Borrar todos los cuadrantes de mapa descargados? Tus rutas GPX seguirán guardadas.')) return;
+      await idbClear('tiles');
+      document.getElementById('dlProgressFill').style.width = '0%';
+      document.getElementById('dlStatusText').classList.add('hidden');
+      await refreshOfflineModalInfo();
+      showToast('Caché de mapas eliminada');
+    });
+
+    /* =========================================================================
+       8. GPS EN TIEMPO REAL
+       ========================================================================= */
+    const btnGps = document.getElementById('btnGps');
+
+    btnGps.addEventListener('click', () => {
+      if (!('geolocation' in navigator)) {
+        showToast('Tu dispositivo no soporta GPS.');
+        return;
+      }
+
+      if (gpsWatchId !== null) {
+        navigator.geolocation.clearWatch(gpsWatchId);
+        gpsWatchId = null;
+        gpsGroup.clearLayers();
+        gpsMarker = null;
+        gpsCircle = null;
+        btnGps.classList.remove('active');
+        showToast('GPS desactivado');
+        return;
+      }
+
+      btnGps.classList.add('active');
+      showToast('Buscando señal GPS...');
+      let centeredOnce = false;
+
+      gpsWatchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          const { latitude, longitude, accuracy } = pos.coords;
+          const ll = [latitude, longitude];
+
+          if (!gpsMarker) {
+            gpsCircle = L.circle(ll, {
+              radius: accuracy,
+              color: '#2563eb',
+              fillColor: '#3b82f6',
+              fillOpacity: 0.15,
+              weight: 1
+            }).addTo(gpsGroup);
+
+            gpsMarker = L.marker(ll, {
+              icon: L.divIcon({
+                className: '',
+                html: '<div class="gps-dot"></div>',
+                iconSize: [16, 16],
+                iconAnchor: [8, 8]
+              }),
+              zIndexOffset: 900
+            }).addTo(gpsGroup);
+          } else {
+            gpsMarker.setLatLng(ll);
+            gpsCircle.setLatLng(ll).setRadius(accuracy);
+          }
+
+          if (!centeredOnce) {
+            centeredOnce = true;
+            map.setView(ll, Math.max(map.getZoom(), 14));
+          }
+        },
+        (err) => {
+          showToast('No se pudo obtener ubicación GPS.');
+          console.warn('GPS error:', err);
+          btnGps.classList.remove('active');
+          if (gpsWatchId !== null) {
+            navigator.geolocation.clearWatch(gpsWatchId);
+            gpsWatchId = null;
+          }
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 3000 }
+      );
+    });
+
+    /* =========================================================================
+       9. CARGA DE ARCHIVOS GPX Y GESTOR DE RUTAS GUARDADAS
+       ========================================================================= */
+    const gpxInput = document.getElementById('gpxInput');
+
+    function triggerGpxPicker() {
+      gpxInput.value = '';
+      gpxInput.click();
+    }
+
+    document.getElementById('btnLoadGpxMain').addEventListener('click', triggerGpxPicker);
+    document.getElementById('btnLoadGpxModal').addEventListener('click', triggerGpxPicker);
+
+    gpxInput.addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      try {
+        const text = await file.text();
+        const route = parseGPX(text, file.name);
+        await idbPut('routes', route);
+        loadRouteToView(route);
+        closeModal('routesModal');
+        showToast(`Ruta guardada (${route.totalDist.toFixed(1)} km)`);
+      } catch (err) {
+        showToast(err.message || 'Error al leer el archivo GPX');
+      }
+    });
+
+    async function renderRoutesList() {
+      const container = document.getElementById('routesList');
+      const routes = await idbGetAll('routes');
+      routes.sort((a, b) => b.createdAt - a.createdAt);
+
+      if (routes.length === 0) {
+        container.innerHTML =
+          '<p style="text-align:center;color:var(--text-muted);font-size:13px;margin:12px 0;">Aún no tienes rutas guardadas offline.</p>';
+        return;
+      }
+
+      container.innerHTML = '';
+      routes.forEach((r) => {
+        const item = document.createElement('div');
+        item.className = 'route-item' + (currentRoute && currentRoute.id === r.id ? ' selected' : '');
+        item.innerHTML = `
+          <div class="route-item-info">
+            <div class="route-item-name">${escapeHtml(r.name)}</div>
+            <div class="route-item-meta">${r.totalDist.toFixed(2)} km · +${r.totalGain} m · ${r.waypoints.length} wpts</div>
+          </div>
+          <button class="btn-del" title="Eliminar ruta" aria-label="Eliminar">✕</button>
+        `;
+
+        item.querySelector('.route-item-info').addEventListener('click', () => {
+          loadRouteToView(r);
+          closeModal('routesModal');
+        });
+
+        item.querySelector('.btn-del').addEventListener('click', async (ev) => {
+          ev.stopPropagation();
+          await idbDelete('routes', r.id);
+          if (currentRoute && currentRoute.id === r.id) {
+            currentRoute = null;
+            routeGroup.clearLayers();
+            segmentGroup.clearLayers();
+            document.getElementById('topRouteName').textContent = 'Cargar o elegir GPX';
+            document.getElementById('sheetTitle').textContent = 'TopoGPX Offline';
+            document.getElementById('emptyState').classList.remove('hidden');
+            document.getElementById('analysisPanel').classList.add('hidden');
+            document.getElementById('btnFitRoute').classList.add('hidden');
+            localStorage.removeItem('topogpx_last_route');
+          }
+          renderRoutesList();
+          showToast('Ruta eliminada');
+        });
+
+        container.appendChild(item);
+      });
+    }
+
+    /* =========================================================================
+       10. UI: CAPAS, BOTTOM SHEET TÁCTIL, TEMA OSCURO Y MODALES
+       ========================================================================= */
+    document.getElementById('btnLayerToggle').addEventListener('click', () => {
+      map.removeLayer(leafletLayers[activeLayerId]);
+      activeLayerId = activeLayerId === 'topo' ? 'osm' : 'topo';
+      leafletLayers[activeLayerId].addTo(map);
+      localStorage.setItem('topogpx_layer', activeLayerId);
+      const cfg = TILE_LAYERS_CONFIG[activeLayerId];
+      document.getElementById('layerLabel').textContent = cfg.label;
+      showToast(`Capa: ${cfg.name}`);
+    });
+
+    document.getElementById('btnFitRoute').addEventListener('click', fitCurrentRoute);
+
+    // Bottom sheet: botón + gesto de deslizar arriba/abajo
+    const bottomSheet = document.getElementById('bottomSheet');
+    const btnToggleSheet = document.getElementById('btnToggleSheet');
+    let sheetMinimized = false;
+
+    function setSheetMinimized(min) {
+      sheetMinimized = min;
+      bottomSheet.classList.toggle('minimized', min);
+      btnToggleSheet.textContent = min ? 'Expandir' : 'Minimizar';
+    }
+
+    btnToggleSheet.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setSheetMinimized(!sheetMinimized);
+    });
+
+    const sheetHandle = document.getElementById('sheetHandle');
+    let touchStartY = 0;
+
+    sheetHandle.addEventListener('touchstart', (e) => {
+      touchStartY = e.touches[0].clientY;
+    }, { passive: true });
+
+    sheetHandle.addEventListener('touchend', (e) => {
+      const dy = e.changedTouches[0].clientY - touchStartY;
+      if (dy > 30) setSheetMinimized(true);
+      else if (dy < -30) setSheetMinimized(false);
+    }, { passive: true });
+
+    sheetHandle.addEventListener('click', (e) => {
+      if (e.target === btnToggleSheet) return;
+      setSheetMinimized(!sheetMinimized);
+    });
+
+    // Modales
+    function openModal(id) {
+      document.getElementById(id).classList.add('open');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.remove('open');
+    }
+
+    document.getElementById('btnOpenRoutes').addEventListener('click', async () => {
+      await renderRoutesList();
+      openModal('routesModal');
+    });
+
+    document.getElementById('btnOfflineModal').addEventListener('click', async () => {
+      await refreshOfflineModalInfo();
+      openModal('offlineModal');
+    });
+
+    document.querySelectorAll('[data-close]').forEach((btn) => {
+      btn.addEventListener('click', () => closeModal(btn.dataset.close));
+    });
+
+    document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
+      backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) backdrop.classList.remove('open');
+      });
+    });
+
+    // Tema claro / oscuro
+    function applyTheme(theme) {
+      document.documentElement.setAttribute('data-theme', theme);
+      localStorage.setItem('topogpx_theme', theme);
+      if (currentRoute) {
+        initElevationChart(currentRoute);
+        updateSegmentSelection();
+      }
+    }
+
+    const savedTheme =
+      localStorage.getItem('topogpx_theme') ||
+      (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    applyTheme(savedTheme);
+
+    document.getElementById('btnTheme').addEventListener('click', () => {
+      const current = document.documentElement.getAttribute('data-theme');
+      applyTheme(current === 'dark' ? 'light' : 'dark');
+    });
+
+    // Utilidades
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // Restaurar la última ruta abierta al iniciar (funciona 100% offline)
+    (async function boot() {
+      const lastId = localStorage.getItem('topogpx_last_route');
+      if (lastId) {
+        const saved = await idbGet('routes', lastId);
+        if (saved) loadRouteToView(saved);
+      }
+    })();
+  </script>
+</body>
+</html>

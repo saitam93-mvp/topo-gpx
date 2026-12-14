@@ -1,0 +1,19 @@
+{
+  "name": "TopoGPX Offline",
+  "short_name": "TopoGPX",
+  "description": "Visor y analizador de rutas GPX offline para montaña",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f172a",
+  "theme_color": "#0f766e",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "192x192 512x512 any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
