@@ -1,4 +1,4 @@
-const CACHE_NAME = 'topogpx-shell-v2';
+const CACHE_NAME = 'topogpx-shell-v3';
 
 const PRECACHE_URLS = [
   './',
@@ -34,7 +34,6 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // Los tiles de mapa los gestiona IndexedDB directamente desde la app
   if (
     url.hostname.includes('openstreetmap.org') ||
     url.hostname.includes('opentopomap.org')
@@ -42,7 +41,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-First para App Shell y librerías CDN
   event.respondWith(
     caches.match(event.request).then((cached) => {
       if (cached) return cached;
