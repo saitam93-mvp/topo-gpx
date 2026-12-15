@@ -82,7 +82,7 @@
     }
 
     [data-theme="dark"] .leaflet-tile-pane {
-      filter: brightness(0.84) contrast(1.06);
+      filter: brightness(0.86) contrast(1.05);
     }
 
     .leaflet-control-attribution {
@@ -331,7 +331,7 @@
     .gps-track-info {
       min-width: 0;
       flex: 1;
-      line-height: 1.3;
+      line-height: 1.32;
     }
 
     .gps-off-badge {
@@ -344,15 +344,21 @@
 
     .btn-gps-a {
       flex-shrink: 0;
-      height: 30px;
+      height: 32px;
       padding: 0 10px;
-      border-radius: 8px;
-      border: none;
-      background: var(--gps-blue);
-      color: #ffffff;
+      border-radius: 9px;
+      border: 1px solid var(--gps-blue);
+      background: transparent;
+      color: var(--gps-blue);
       font-size: 11px;
       font-weight: 700;
       cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .btn-gps-a.locked {
+      background: var(--gps-blue);
+      color: #ffffff;
     }
 
     .btn-gps-a:active { transform: scale(0.95); }
@@ -378,9 +384,7 @@
       border-color: rgba(20, 184, 166, 0.45);
     }
 
-    .metric-card.clickable:active {
-      transform: scale(0.97);
-    }
+    .metric-card.clickable:active { transform: scale(0.97); }
 
     .metric-label {
       font-size: 10px;
@@ -403,6 +407,9 @@
       font-weight: 600;
       color: var(--text-muted);
       margin-top: 1px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .gain-txt { color: #10b981; }
@@ -599,21 +606,59 @@
     .btn-secondary:active { transform: scale(0.97); }
 
     /* Botones en popups de Leaflet */
+    .popup-gps-box {
+      margin-top: 5px;
+      padding: 5px 7px;
+      border-radius: 7px;
+      background: #eff6ff;
+      color: #1e3a8a;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1.35;
+    }
+
     .popup-ab-row {
       display: flex;
       gap: 6px;
-      margin-top: 6px;
+      margin-top: 7px;
     }
 
     .popup-ab-btn {
       flex: 1;
-      padding: 4px 8px;
-      border-radius: 6px;
+      padding: 6px 8px;
+      border-radius: 7px;
       border: none;
       color: #ffffff;
       font-size: 11px;
       font-weight: 700;
       cursor: pointer;
+      white-space: nowrap;
+    }
+
+    /* Selectores segmentados en modal offline */
+    .seg-group {
+      display: grid;
+      gap: 6px;
+    }
+
+    .seg-group.cols-3 { grid-template-columns: repeat(3, 1fr); }
+    .seg-group.cols-2 { grid-template-columns: repeat(2, 1fr); }
+
+    .seg-btn {
+      height: 36px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .seg-btn.active {
+      background: var(--primary);
+      color: #ffffff;
+      border-color: transparent;
     }
 
     /* Modales */
@@ -633,7 +678,7 @@
     .modal-card {
       width: 100%;
       max-width: 520px;
-      max-height: 84dvh;
+      max-height: 86dvh;
       background: var(--surface);
       border-top-left-radius: 22px;
       border-top-right-radius: 22px;
@@ -726,7 +771,7 @@
       background: var(--surface-alt);
       border: 1px solid var(--border);
       border-radius: 14px;
-      padding: 12px;
+      padding: 11px 12px;
       font-size: 13px;
       line-height: 1.45;
     }
@@ -739,6 +784,14 @@
     }
 
     .info-row:last-child { margin-bottom: 0; }
+
+    .info-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+      text-align: right;
+      margin-top: -2px;
+      margin-bottom: 4px;
+    }
 
     .progress-bar-bg {
       width: 100%;
@@ -842,9 +895,7 @@
         font-size: 13px;
       }
 
-      .btn-icon {
-        width: 40px;
-      }
+      .btn-icon { width: 40px; }
 
       .offline-badge {
         top: calc(max(8px, env(safe-area-inset-top)) + 46px);
@@ -863,7 +914,6 @@
         border-radius: 12px;
       }
 
-      /* El Bottom Sheet pasa a ser un panel lateral izquierdo */
       .bottom-sheet {
         left: max(10px, env(safe-area-inset-left));
         right: auto;
@@ -881,49 +931,16 @@
         transform: translateY(calc(100% - 48px - env(safe-area-inset-bottom)));
       }
 
-      .sheet-handle-area {
-        padding: 6px 12px 6px;
-      }
-
-      .sheet-pill {
-        margin-bottom: 5px;
-      }
-
-      .sheet-body {
-        padding: 2px 12px 8px;
-      }
-
-      .metrics-grid {
-        gap: 5px;
-        margin-bottom: 6px;
-      }
-
-      .metric-card {
-        padding: 4px 4px;
-        border-radius: 10px;
-      }
-
-      .metric-value {
-        font-size: 13px;
-      }
-
-      .chart-wrap {
-        height: 112px;
-        margin-bottom: 4px;
-      }
-
-      .dual-range {
-        height: 32px;
-      }
-
-      .sheet-actions {
-        margin-top: 4px;
-      }
-
-      .btn-secondary {
-        height: 34px;
-        font-size: 11px;
-      }
+      .sheet-handle-area { padding: 6px 12px 6px; }
+      .sheet-pill { margin-bottom: 5px; }
+      .sheet-body { padding: 2px 12px 8px; }
+      .metrics-grid { gap: 5px; margin-bottom: 6px; }
+      .metric-card { padding: 4px 4px; border-radius: 10px; }
+      .metric-value { font-size: 13px; }
+      .chart-wrap { height: 112px; margin-bottom: 4px; }
+      .dual-range { height: 32px; }
+      .sheet-actions { margin-top: 4px; }
+      .btn-secondary { height: 34px; font-size: 11px; }
 
       .modal-card {
         max-height: 92dvh;
@@ -964,7 +981,7 @@
 
   <!-- Botones flotantes derechos -->
   <div class="map-fabs">
-    <button class="fab" id="btnLayerToggle" title="Cambiar capa base">
+    <button class="fab" id="btnLayerToggle" title="Cambiar capa base (Topo / Satélite / OSM)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
       <span id="layerLabel">TOPO</span>
     </button>
@@ -993,7 +1010,7 @@
     <div class="sheet-body">
       <!-- Estado sin ruta -->
       <div class="empty-state" id="emptyState">
-        <p>Carga un archivo <strong>.gpx</strong> desde tu celular para analizar el perfil altimétrico por tramos y descargar el mapa para usar sin señal.</p>
+        <p>Carga un archivo <strong>.gpx</strong> desde tu celular para analizar el perfil altimétrico por tramos y descargar el mapa topográfico o satelital sin señal.</p>
         <button class="big-cta" id="btnLoadGpxMain">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
           Cargar archivo GPX
@@ -1002,10 +1019,10 @@
 
       <!-- Panel de análisis de ruta -->
       <div id="analysisPanel" class="hidden">
-        <!-- Barra GPS en vivo sobre el perfil -->
+        <!-- Barra GPS en vivo: distancia desde donde estás hasta tu destino -->
         <div class="gps-track-bar hidden" id="gpsTrackBar">
           <div class="gps-track-info" id="gpsTrackText">GPS buscando punto en ruta...</div>
-          <button class="btn-gps-a" id="btnGpsSetA" title="Fijar Punto A en mi posición actual">A = GPS</button>
+          <button class="btn-gps-a" id="btnGpsLockA" title="Anclar Punto A en vivo a tu posición GPS">Seguir GPS</button>
         </div>
 
         <!-- 6 tarjetas compactas (3x2) -->
@@ -1049,7 +1066,7 @@
 
         <!-- Selector rápido de Waypoints -->
         <div class="wpt-strip-wrap hidden" id="wptStripWrap">
-          <button class="wpt-target-btn mode-a" id="wptTargetToggle" title="Cambiar si el waypoint fija A o B">Fijar A</button>
+          <button class="wpt-target-btn mode-b" id="wptTargetToggle" title="Cambiar si el waypoint fija Destino B o Inicio A">Destino B</button>
           <div class="wpt-chips" id="wptChips"></div>
         </div>
 
@@ -1094,21 +1111,32 @@
     </div>
   </div>
 
-  <!-- Modal: Descarga de Mapa Offline y Persistencia -->
+  <!-- Modal: Descarga de Mapa Offline (Topo / Satélite / OSM) -->
   <div class="modal-backdrop" id="offlineModal">
     <div class="modal-card">
       <div class="modal-header">
-        <h2>Mapa Offline (Zoom 11–15)</h2>
+        <h2>Mapa Offline</h2>
         <button class="close-btn" data-close="offlineModal">&times;</button>
       </div>
 
+      <div class="seg-group cols-3" id="dlLayerPills">
+        <button class="seg-btn active" data-dl-layer="topo">OpenTopo</button>
+        <button class="seg-btn" data-dl-layer="sat">Satélite</button>
+        <button class="seg-btn" data-dl-layer="osm">OSM</button>
+      </div>
+
+      <div class="seg-group cols-2" id="dlZoomPills">
+        <button class="seg-btn" data-dl-zoom="14">z11–14 (Ligero)</button>
+        <button class="seg-btn active" data-dl-zoom="15">z11–15 (Detalle)</button>
+      </div>
+
       <div class="info-box">
-        <div class="info-row"><span>Capa activa:</span><strong id="offLayerName">OpenTopoMap</strong></div>
         <div class="info-row"><span>Ruta seleccionada:</span><strong id="offRouteName">Ninguna</strong></div>
-        <div class="info-row"><span>Cuadrantes estimados (z11–15):</span><strong id="offTileEstimate">--</strong></div>
+        <div class="info-row"><span>Cuadrantes estimados:</span><strong id="offTileEstimate">--</strong></div>
         <div class="info-row"><span>Peso estimado descarga:</span><strong id="offSizeEstimate">--</strong></div>
         <hr style="border:none;border-top:1px solid var(--border);margin:8px 0;" />
-        <div class="info-row"><span>Caché actual en el teléfono:</span><strong id="offCacheCurrent">Calculando...</strong></div>
+        <div class="info-row"><span>Caché total en el teléfono:</span><strong id="offCacheCurrent">Calculando...</strong></div>
+        <div class="info-sub" id="offCacheBreakdown"></div>
         <div class="info-row"><span>Almacenamiento protegido:</span><strong id="offPersistStatus">Verificando...</strong></div>
         <div class="info-row"><span>Cuota del navegador:</span><strong id="offQuotaInfo">--</strong></div>
       </div>
@@ -1246,16 +1274,21 @@
       return new Promise((resolve, reject) => {
         let count = 0;
         let bytes = 0;
+        const byLayer = { topo: 0, sat: 0, osm: 0 };
         const tx = db.transaction('tiles', 'readonly');
         const req = tx.objectStore('tiles').openCursor();
         req.onsuccess = (e) => {
           const cursor = e.target.result;
           if (cursor) {
             count++;
-            bytes += cursor.value.size || (cursor.value.blob ? cursor.value.blob.size : 0);
+            const val = cursor.value;
+            bytes += val.size || (val.blob ? val.blob.size : 0);
+            if (val.layerId && byLayer[val.layerId] !== undefined) {
+              byLayer[val.layerId]++;
+            }
             cursor.continue();
           } else {
-            resolve({ count, bytes });
+            resolve({ count, bytes, byLayer });
           }
         };
         req.onerror = () => reject(req.error);
@@ -1263,8 +1296,10 @@
     }
 
     /* =========================================================================
-       3. CONFIGURACIÓN DEL MAPA LEAFLET + CAPA OFFLINE DESDE INDEXEDDB
+       3. CONFIGURACIÓN DEL MAPA LEAFLET + 3 CAPAS OFFLINE (TOPO / SAT / OSM)
        ========================================================================= */
+    const LAYER_ORDER = ['topo', 'sat', 'osm'];
+
     const TILE_LAYERS_CONFIG = {
       topo: {
         id: 'topo',
@@ -1276,6 +1311,17 @@
         maxNativeZoom: 15,
         avgKB: 32,
         attribution: '© OpenStreetMap, © OpenTopoMap'
+      },
+      sat: {
+        id: 'sat',
+        label: 'SAT',
+        name: 'Satélite (Esri)',
+        url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        subdomains: [],
+        maxZoom: 18,
+        maxNativeZoom: 17,
+        avgKB: 26,
+        attribution: '© Esri, Maxar, Earthstar Geographics'
       },
       osm: {
         id: 'osm',
@@ -1342,6 +1388,12 @@
         maxNativeZoom: TILE_LAYERS_CONFIG.topo.maxNativeZoom,
         attribution: TILE_LAYERS_CONFIG.topo.attribution
       }),
+      sat: new OfflineTileLayer(TILE_LAYERS_CONFIG.sat.url, {
+        layerId: 'sat',
+        maxZoom: TILE_LAYERS_CONFIG.sat.maxZoom,
+        maxNativeZoom: TILE_LAYERS_CONFIG.sat.maxNativeZoom,
+        attribution: TILE_LAYERS_CONFIG.sat.attribution
+      }),
       osm: new OfflineTileLayer(TILE_LAYERS_CONFIG.osm.url, {
         layerId: 'osm',
         maxZoom: TILE_LAYERS_CONFIG.osm.maxZoom,
@@ -1351,6 +1403,7 @@
     };
 
     let activeLayerId = localStorage.getItem('topogpx_layer') || 'topo';
+    if (!TILE_LAYERS_CONFIG[activeLayerId]) activeLayerId = 'topo';
     leafletLayers[activeLayerId].addTo(map);
     document.getElementById('layerLabel').textContent = TILE_LAYERS_CONFIG[activeLayerId].label;
 
@@ -1374,7 +1427,8 @@
     let currentRoute = null;
     let idxA = 0;
     let idxB = 0;
-    let wptTargetMode = 'A';
+    let destName = '';
+    let wptTargetMode = 'B';
     let elevChart = null;
     let markerA = null;
     let markerB = null;
@@ -1386,6 +1440,10 @@
     let gpsCircle = null;
     let gpsLastPos = null;
     let gpsProjection = null;
+    let autoGpsA = false;
+
+    let downloadLayerId = activeLayerId;
+    let downloadMaxZoom = 15;
     let downloadController = null;
 
     /* =========================================================================
@@ -1620,7 +1678,7 @@
     }
 
     /* =========================================================================
-       6. RENDERIZADO DE RUTA, WAYPOINTS, GRÁFICO Y SINCRONIZACIÓN A–B
+       6. RENDERIZADO DE RUTA, SELECCIÓN DE DESTINO EN MAPA Y GRÁFICO
        ========================================================================= */
     function makePinIcon(label, className, size = 26) {
       return L.divIcon({
@@ -1631,28 +1689,120 @@
       });
     }
 
+    function buildGpsDistanceHtml(targetIdx) {
+      if (!gpsProjection || !currentRoute) return '';
+      const pts = currentRoute.points;
+
+      if (targetIdx > gpsProjection.idx) {
+        const m = computeSegmentMetrics(pts, gpsProjection.idx, targetIdx);
+        const t = formatDuration(computeTimeHours(m.dist, m.gain, m.loss, activePace));
+        return `<div class="popup-gps-box">📍 Desde tu GPS: ${m.dist.toFixed(2)} km<br>+${m.gain} m / -${m.loss} m · ${t}</div>`;
+      }
+      if (targetIdx < gpsProjection.idx) {
+        const m = computeSegmentMetrics(pts, targetIdx, gpsProjection.idx);
+        return `<div class="popup-gps-box">📍 Quedó atrás a ${m.dist.toFixed(2)} km de tu GPS</div>`;
+      }
+      return `<div class="popup-gps-box">📍 Estás justo en este punto</div>`;
+    }
+
+    function setDestinationPoint(ptIdx, customLabel = '') {
+      if (!currentRoute) return;
+      const maxIdx = currentRoute.points.length - 1;
+      const targetIdx = Math.max(1, Math.min(maxIdx, ptIdx));
+
+      // Si el GPS está activo y el destino está más adelante, ancla A a tu GPS en vivo
+      if (gpsProjection && gpsProjection.idx < targetIdx) {
+        autoGpsA = true;
+        idxA = gpsProjection.idx;
+      } else if (targetIdx <= idxA) {
+        autoGpsA = false;
+        idxA = 0;
+      }
+
+      idxB = targetIdx;
+      destName = customLabel || `Km ${currentRoute.points[idxB].dist.toFixed(1)}`;
+      sliderAEl.value = idxA;
+      sliderBEl.value = idxB;
+      updateGpsLockBtn();
+      updateSegmentSelection();
+      map.closePopup();
+
+      const labelToast = gpsProjection && gpsProjection.idx < idxB
+        ? `Navegando desde tu GPS hasta ${destName}`
+        : `Destino B: ${destName}`;
+      showToast(labelToast);
+    }
+
+    window.goToRoutePoint = function (ptIdx) {
+      setDestinationPoint(ptIdx, '');
+    };
+
+    window.setPointFromIndex = function (ptIdx, target) {
+      if (!currentRoute) return;
+      const maxIdx = currentRoute.points.length - 1;
+      if (target === 'A') {
+        autoGpsA = false;
+        idxA = Math.max(0, Math.min(maxIdx - 1, ptIdx));
+        if (idxA >= idxB) {
+          idxB = maxIdx;
+          destName = '';
+        }
+        sliderAEl.value = idxA;
+        sliderBEl.value = idxB;
+        updateGpsLockBtn();
+        updateSegmentSelection();
+        map.closePopup();
+        showToast(`Punto A: Km ${currentRoute.points[idxA].dist.toFixed(1)}`);
+      } else {
+        setDestinationPoint(ptIdx, '');
+      }
+    };
+
     window.setPointFromWpt = function (wptIdx, target) {
       if (!currentRoute || !currentRoute.waypoints[wptIdx]) return;
       const w = currentRoute.waypoints[wptIdx];
-      const maxIdx = currentRoute.points.length - 1;
-      let ptIdx = w.nearestIdx;
-
-      if (target === 'A') {
-        if (ptIdx >= maxIdx) ptIdx = maxIdx - 1;
-        idxA = Math.max(0, ptIdx);
-        if (idxA >= idxB) idxB = maxIdx;
+      if (target === 'B') {
+        setDestinationPoint(w.nearestIdx, w.name);
       } else {
-        if (ptIdx <= 0) ptIdx = 1;
-        idxB = Math.min(maxIdx, ptIdx);
-        if (idxB <= idxA) idxA = 0;
+        autoGpsA = false;
+        const maxIdx = currentRoute.points.length - 1;
+        idxA = Math.max(0, Math.min(maxIdx - 1, w.nearestIdx));
+        if (idxA >= idxB) {
+          idxB = maxIdx;
+          destName = '';
+        }
+        sliderAEl.value = idxA;
+        sliderBEl.value = idxB;
+        updateGpsLockBtn();
+        updateSegmentSelection();
+        map.closePopup();
+        showToast(`Punto A: ${w.name}`);
       }
-
-      sliderAEl.value = idxA;
-      sliderBEl.value = idxB;
-      updateSegmentSelection();
-      map.closePopup();
-      showToast(`Punto ${target}: ${w.name}`);
     };
+
+    function handleTrackTap(e) {
+      if (!currentRoute) return;
+      L.DomEvent.stopPropagation(e);
+      const proj = projectPointToRoute(e.latlng.lat, e.latlng.lng, currentRoute.points);
+      const p = currentRoute.points[proj.idx];
+      const eleTxt = p.ele !== null ? ` · ${Math.round(p.ele)} m` : '';
+      const gpsHtml = buildGpsDistanceHtml(proj.idx);
+
+      const html = `
+        <strong>Punto de ruta</strong>
+        <div style="font-size:11px;color:#64748b;">Km ${p.dist.toFixed(2)}${eleTxt}</div>
+        ${gpsHtml}
+        <div class="popup-ab-row">
+          <button class="popup-ab-btn" style="background:#ef4444;" onclick="window.goToRoutePoint(${proj.idx})">Ir aquí (Destino B)</button>
+          <button class="popup-ab-btn" style="background:#10b981;" onclick="window.setPointFromIndex(${proj.idx}, 'A')">Fijar A</button>
+        </div>
+      `;
+
+      L.popup({ closeButton: true, offset: [0, -4] })
+        .setLatLng([p.lat, p.lon])
+        .setContent(html)
+        .openOn(map);
+    }
 
     function renderWaypointChips(route) {
       const wrap = document.getElementById('wptStripWrap');
@@ -1685,6 +1835,7 @@
       }
 
       currentRoute = route;
+      destName = opts.keepDest ? destName : '';
       localStorage.setItem('topogpx_last_route', route.id);
 
       document.getElementById('topRouteName').textContent = route.name;
@@ -1700,33 +1851,50 @@
       segmentGroup.clearLayers();
 
       const latLngs = route.points.map((p) => [p.lat, p.lon]);
+
+      // Área táctil ancha invisible sobre el track para elegir destino fácilmente con el dedo
+      L.polyline(latLngs, {
+        color: '#000000',
+        weight: 22,
+        opacity: 0
+      }).on('click', handleTrackTap).addTo(routeGroup);
+
       const baseLine = L.polyline(latLngs, {
         color: '#2563eb',
         weight: 4,
-        opacity: 0.55
-      }).addTo(routeGroup);
+        opacity: 0.6
+      }).on('click', handleTrackTap).addTo(routeGroup);
 
       const pStart = route.points[0];
       const pEnd = route.points[route.points.length - 1];
       L.marker([pStart.lat, pStart.lon], { icon: makePinIcon('I', 'pin-start', 24) })
-        .bindPopup(`<strong>Inicio</strong><br>${pStart.ele !== null ? Math.round(pStart.ele) + ' m' : ''}`)
+        .bindPopup(() => `<strong>Inicio</strong><br>${pStart.ele !== null ? Math.round(pStart.ele) + ' m' : ''}${buildGpsDistanceHtml(0)}`)
         .addTo(routeGroup);
 
+      const lastIdx = route.points.length - 1;
       L.marker([pEnd.lat, pEnd.lon], { icon: makePinIcon('F', 'pin-end', 24) })
-        .bindPopup(`<strong>Fin</strong><br>${route.totalDist.toFixed(2)} km`)
+        .bindPopup(() => `
+          <strong>Fin de ruta</strong>
+          <div style="font-size:11px;color:#64748b;">Km ${route.totalDist.toFixed(2)}</div>
+          ${buildGpsDistanceHtml(lastIdx)}
+          <div class="popup-ab-row">
+            <button class="popup-ab-btn" style="background:#ef4444;" onclick="window.goToRoutePoint(${lastIdx})">Ir hasta el Fin</button>
+          </div>
+        `)
         .addTo(routeGroup);
 
+      // Waypoints con cálculo dinámico desde GPS al abrir el popup
       route.waypoints.forEach((w, i) => {
-        const popupHtml = `
-          <strong>${escapeHtml(w.name)}</strong>
-          <div style="font-size:11px;color:#64748b;">Km ${w.dist.toFixed(2)}${w.desc ? ' · ' + escapeHtml(w.desc) : ''}</div>
-          <div class="popup-ab-row">
-            <button class="popup-ab-btn" style="background:#10b981;" onclick="window.setPointFromWpt(${i}, 'A')">Fijar A</button>
-            <button class="popup-ab-btn" style="background:#ef4444;" onclick="window.setPointFromWpt(${i}, 'B')">Fijar B</button>
-          </div>
-        `;
         L.marker([w.lat, w.lon], { icon: makePinIcon('W', 'pin-wpt', 20) })
-          .bindPopup(popupHtml)
+          .bindPopup(() => `
+            <strong>${escapeHtml(w.name)}</strong>
+            <div style="font-size:11px;color:#64748b;">Km ${w.dist.toFixed(2)}${w.desc ? ' · ' + escapeHtml(w.desc) : ''}</div>
+            ${buildGpsDistanceHtml(w.nearestIdx)}
+            <div class="popup-ab-row">
+              <button class="popup-ab-btn" style="background:#ef4444;" onclick="window.setPointFromWpt(${i}, 'B')">Ir aquí (B)</button>
+              <button class="popup-ab-btn" style="background:#10b981;" onclick="window.setPointFromWpt(${i}, 'A')">Fijar A</button>
+            </div>
+          `)
           .addTo(routeGroup);
       });
 
@@ -1747,7 +1915,7 @@
         color: '#f97316',
         weight: 6,
         opacity: 0.95
-      }).addTo(segmentGroup);
+      }).on('click', handleTrackTap).addTo(segmentGroup);
 
       markerA = L.marker([route.points[idxA].lat, route.points[idxA].lon], {
         icon: makePinIcon('A', 'pin-a', 28),
@@ -1970,7 +2138,7 @@
       });
     }
 
-    function updateSegmentSelection() {
+    function updateSegmentSelection(skipGpsRefresh = false) {
       if (!currentRoute) return;
       const pts = currentRoute.points;
       const maxIdx = pts.length - 1;
@@ -1984,7 +2152,7 @@
       const pA = pts[idxA];
       const pB = pts[idxB];
       document.getElementById('lblA').textContent =
-        `${pA.dist.toFixed(2)} km${pA.ele !== null ? ' · ' + Math.round(pA.ele) + 'm' : ''}`;
+        `${autoGpsA ? 'GPS · ' : ''}${pA.dist.toFixed(2)} km${pA.ele !== null ? ' · ' + Math.round(pA.ele) + 'm' : ''}`;
       document.getElementById('lblB').textContent =
         `${pB.dist.toFixed(2)} km${pB.ele !== null ? ' · ' + Math.round(pB.ele) + 'm' : ''}`;
 
@@ -1993,7 +2161,10 @@
       const estHours = computeTimeHours(m.dist, m.gain, m.loss, activePace);
 
       document.getElementById('mDist').textContent = `${m.dist.toFixed(2)} km`;
-      document.getElementById('mRangeSub').textContent = isFull ? 'Ruta total' : 'Tramo A–B';
+      let rangeSub = isFull ? 'Ruta total' : 'Tramo A–B';
+      if (autoGpsA) rangeSub = destName ? `GPS → ${destName}` : 'GPS → B';
+      document.getElementById('mRangeSub').textContent = rangeSub;
+
       document.getElementById('mGain').textContent = `+${m.gain} m`;
       document.getElementById('mLoss').textContent = `-${m.loss} m`;
       document.getElementById('mTime').textContent = formatDuration(estHours);
@@ -2016,7 +2187,7 @@
         elevChart.update('none');
       }
 
-      if (gpsLastPos) updateGpsOnRoute();
+      if (!skipGpsRefresh && gpsLastPos) updateGpsOnRoute(true);
     }
 
     document.getElementById('cardPace').addEventListener('click', () => {
@@ -2029,8 +2200,8 @@
 
     const wptTargetToggle = document.getElementById('wptTargetToggle');
     wptTargetToggle.addEventListener('click', () => {
-      wptTargetMode = wptTargetMode === 'A' ? 'B' : 'A';
-      wptTargetToggle.textContent = `Fijar ${wptTargetMode}`;
+      wptTargetMode = wptTargetMode === 'B' ? 'A' : 'B';
+      wptTargetToggle.textContent = wptTargetMode === 'B' ? 'Destino B' : 'Inicio A';
       wptTargetToggle.classList.toggle('mode-a', wptTargetMode === 'A');
       wptTargetToggle.classList.toggle('mode-b', wptTargetMode === 'B');
     });
@@ -2039,6 +2210,8 @@
     const sliderBEl = document.getElementById('sliderB');
 
     sliderAEl.addEventListener('input', () => {
+      autoGpsA = false;
+      updateGpsLockBtn();
       let val = parseInt(sliderAEl.value, 10);
       if (val >= idxB) {
         val = Math.max(0, idxB - 1);
@@ -2055,15 +2228,19 @@
         sliderBEl.value = val;
       }
       idxB = val;
+      destName = '';
       scheduleSegmentUpdate();
     });
 
     document.getElementById('btnResetSelection').addEventListener('click', () => {
       if (!currentRoute) return;
+      autoGpsA = false;
+      destName = '';
       idxA = 0;
       idxB = currentRoute.points.length - 1;
       sliderAEl.value = idxA;
       sliderBEl.value = idxB;
+      updateGpsLockBtn();
       updateSegmentSelection();
       fitCurrentRoute();
     });
@@ -2075,6 +2252,10 @@
 
     document.getElementById('btnReverseRoute').addEventListener('click', async () => {
       if (!currentRoute) return;
+      autoGpsA = false;
+      destName = '';
+      updateGpsLockBtn();
+
       const oldPts = currentRoute.points;
       const maxIdx = oldPts.length - 1;
       const revPts = [];
@@ -2116,7 +2297,7 @@
     }
 
     /* =========================================================================
-       7. DESCARGA DE TILES OFFLINE POR CORREDOR (ZOOMS 11–15) + PERSISTENCIA
+       7. DESCARGA DE TILES OFFLINE (TOPO / SATÉLITE / OSM) + ZOOM SELECTOR
        ========================================================================= */
     function latLonToTile(lat, lon, z) {
       const n = 2 ** z;
@@ -2168,22 +2349,45 @@
       return url;
     }
 
+    document.querySelectorAll('[data-dl-layer]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (downloadController) return;
+        downloadLayerId = btn.dataset.dlLayer;
+        document.querySelectorAll('[data-dl-layer]').forEach((b) =>
+          b.classList.toggle('active', b.dataset.dlLayer === downloadLayerId)
+        );
+        refreshOfflineModalInfo();
+      });
+    });
+
+    document.querySelectorAll('[data-dl-zoom]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (downloadController) return;
+        downloadMaxZoom = parseInt(btn.dataset.dlZoom, 10);
+        document.querySelectorAll('[data-dl-zoom]').forEach((b) =>
+          b.classList.toggle('active', parseInt(b.dataset.dlZoom, 10) === downloadMaxZoom)
+        );
+        refreshOfflineModalInfo();
+      });
+    });
+
     async function refreshOfflineModalInfo() {
-      const cfg = TILE_LAYERS_CONFIG[activeLayerId];
-      document.getElementById('offLayerName').textContent = cfg.name;
+      const cfg = TILE_LAYERS_CONFIG[downloadLayerId];
       document.getElementById('offRouteName').textContent = currentRoute ? currentRoute.name : 'Carga un GPX primero';
 
       const btnStart = document.getElementById('btnStartDownload');
       if (currentRoute) {
-        const tiles = computeCorridorTiles(currentRoute, 11, 15);
+        const tiles = computeCorridorTiles(currentRoute, 11, downloadMaxZoom);
         const estMB = ((tiles.length * cfg.avgKB) / 1024).toFixed(1);
-        document.getElementById('offTileEstimate').textContent = `${tiles.length} tiles`;
+        document.getElementById('offTileEstimate').textContent = `${tiles.length} tiles (z11–${downloadMaxZoom})`;
         document.getElementById('offSizeEstimate').textContent = `~${estMB} MB`;
+        btnStart.textContent = `Descargar ${cfg.name}`;
         btnStart.disabled = false;
         btnStart.style.opacity = '1';
       } else {
         document.getElementById('offTileEstimate').textContent = '--';
         document.getElementById('offSizeEstimate').textContent = '--';
+        btnStart.textContent = 'Carga un GPX primero';
         btnStart.disabled = true;
         btnStart.style.opacity = '0.5';
       }
@@ -2191,6 +2395,8 @@
       const stats = await getTilesCacheStats();
       const mb = (stats.bytes / (1024 * 1024)).toFixed(2);
       document.getElementById('offCacheCurrent').textContent = `${stats.count} tiles (${mb} MB)`;
+      document.getElementById('offCacheBreakdown').textContent =
+        `Topo: ${stats.byLayer.topo} · Satélite: ${stats.byLayer.sat} · OSM: ${stats.byLayer.osm}`;
 
       const persistEl = document.getElementById('offPersistStatus');
       const quotaEl = document.getElementById('offQuotaInfo');
@@ -2230,8 +2436,8 @@
 
       await ensurePersistentStorage(true);
 
-      const layerId = activeLayerId;
-      const tiles = computeCorridorTiles(currentRoute, 11, 15);
+      const layerId = downloadLayerId;
+      const tiles = computeCorridorTiles(currentRoute, 11, downloadMaxZoom);
       const total = tiles.length;
 
       const btnStart = document.getElementById('btnStartDownload');
@@ -2270,7 +2476,7 @@
               const blob = await res.blob();
               downloadedBytes += blob.size;
               await idbPut('tiles', { key, layerId, blob, size: blob.size });
-              await new Promise((r) => setTimeout(r, 70));
+              await new Promise((r) => setTimeout(r, 60));
             }
           } catch (err) {
             if (downloadController.signal.aborted) break;
@@ -2300,9 +2506,9 @@
       } else {
         statusTxt.textContent = failed > 0
           ? `Listo con ${failed} cuadrantes omitidos por red.`
-          : 'Mapa listo para usar 100% sin señal.';
+          : `${TILE_LAYERS_CONFIG[layerId].name} listo para usar sin señal.`;
         showToast('Mapa offline guardado');
-        leafletLayers[activeLayerId].redraw();
+        if (activeLayerId === layerId) leafletLayers[activeLayerId].redraw();
       }
     });
 
@@ -2311,7 +2517,7 @@
     });
 
     document.getElementById('btnClearTiles').addEventListener('click', async () => {
-      if (!confirm('¿Borrar todos los cuadrantes de mapa descargados? Tus rutas GPX seguirán guardadas.')) return;
+      if (!confirm('¿Borrar todos los cuadrantes de mapa descargados (Topo, Satélite y OSM)? Tus rutas GPX seguirán guardadas.')) return;
       await idbClear('tiles');
       document.getElementById('dlProgressFill').style.width = '0%';
       document.getElementById('dlStatusText').classList.add('hidden');
@@ -2320,15 +2526,23 @@
     });
 
     /* =========================================================================
-       8. GPS EN TIEMPO REAL + PROYECCIÓN EN EL PERFIL ALTIMÉTRICO
+       8. GPS EN TIEMPO REAL + DISTANCIA DESDE DONDE ESTÁS HASTA TU DESTINO
        ========================================================================= */
     const btnGps = document.getElementById('btnGps');
     const gpsTrackBar = document.getElementById('gpsTrackBar');
     const gpsTrackText = document.getElementById('gpsTrackText');
+    const btnGpsLockA = document.getElementById('btnGpsLockA');
 
-    function updateGpsOnRoute() {
+    function updateGpsLockBtn() {
+      btnGpsLockA.classList.toggle('locked', autoGpsA);
+      btnGpsLockA.textContent = autoGpsA ? '🔒 A = GPS' : 'Seguir GPS';
+    }
+
+    function updateGpsOnRoute(fromSegmentUpdate = false) {
       if (!gpsLastPos || !currentRoute) {
         gpsProjection = null;
+        autoGpsA = false;
+        updateGpsLockBtn();
         gpsTrackBar.classList.add('hidden');
         if (elevChart) elevChart.update('none');
         return;
@@ -2336,11 +2550,16 @@
 
       gpsProjection = projectPointToRoute(gpsLastPos.lat, gpsLastPos.lon, currentRoute.points);
       const maxIdx = currentRoute.points.length - 1;
-      const targetIdx = gpsProjection.idx < idxB ? idxB : maxIdx;
-      const targetLabel = targetIdx === maxIdx ? 'Fin' : 'B';
 
-      const rem = computeSegmentMetrics(currentRoute.points, gpsProjection.idx, targetIdx);
-      const remTime = formatDuration(computeTimeHours(rem.dist, rem.gain, rem.loss, activePace));
+      // Si el modo "Seguir GPS" está activo, mover A en vivo con el usuario
+      if (autoGpsA && !fromSegmentUpdate) {
+        const clampedGps = Math.min(idxB - 1, Math.max(0, gpsProjection.idx));
+        if (clampedGps !== idxA && gpsProjection.idx < idxB) {
+          idxA = clampedGps;
+          sliderAEl.value = idxA;
+          updateSegmentSelection(true);
+        }
+      }
 
       const isOff = gpsProjection.offRouteM > 50;
       gpsTrackBar.classList.remove('hidden');
@@ -2350,22 +2569,48 @@
         ? `<span class="gps-off-badge">⚠ Desvío ${gpsProjection.offRouteM} m</span>`
         : `<span style="color:var(--text-muted);font-weight:600;"> · ±${gpsProjection.offRouteM} m</span>`;
 
+      const targetLabel = idxB === maxIdx
+        ? 'Fin'
+        : (destName || `Km ${currentRoute.points[idxB].dist.toFixed(1)}`);
+
+      let line2 = '';
+      if (gpsProjection.idx < idxB) {
+        const rem = computeSegmentMetrics(currentRoute.points, gpsProjection.idx, idxB);
+        const remTime = formatDuration(computeTimeHours(rem.dist, rem.gain, rem.loss, activePace));
+        line2 = `A <strong>${escapeHtml(targetLabel)}</strong>: ${rem.dist.toFixed(2)} km · +${rem.gain}m / -${rem.loss}m · ${remTime}`;
+      } else {
+        const remFin = computeSegmentMetrics(currentRoute.points, gpsProjection.idx, maxIdx);
+        const remFinTime = formatDuration(computeTimeHours(remFin.dist, remFin.gain, remFin.loss, activePace));
+        line2 = idxB === maxIdx
+          ? `¡Llegaste al final de la ruta!`
+          : `Pasaste ${escapeHtml(targetLabel)} · Al Fin: ${remFin.dist.toFixed(2)} km (${remFinTime})`;
+      }
+
       gpsTrackText.innerHTML =
-        `<div>📍 <strong>Km ${gpsProjection.distKm.toFixed(1)}</strong>${offTxt}</div>` +
-        `<div style="font-size:11px;color:var(--text-muted);">A ${targetLabel}: ${rem.dist.toFixed(1)} km · +${rem.gain}m / -${rem.loss}m · ${remTime}</div>`;
+        `<div>📍 Estás en <strong>Km ${gpsProjection.distKm.toFixed(1)}</strong>${offTxt}</div>` +
+        `<div style="font-size:11px;color:var(--text-muted);">${line2}</div>`;
 
       if (elevChart) elevChart.update('none');
     }
 
-    document.getElementById('btnGpsSetA').addEventListener('click', () => {
+    btnGpsLockA.addEventListener('click', () => {
       if (!gpsProjection || !currentRoute) return;
-      const maxIdx = currentRoute.points.length - 1;
-      idxA = Math.min(maxIdx - 1, Math.max(0, gpsProjection.idx));
-      if (idxA >= idxB) idxB = maxIdx;
-      sliderAEl.value = idxA;
-      sliderBEl.value = idxB;
+      autoGpsA = !autoGpsA;
+      if (autoGpsA) {
+        const maxIdx = currentRoute.points.length - 1;
+        if (gpsProjection.idx >= idxB) {
+          idxB = maxIdx;
+          destName = '';
+        }
+        idxA = Math.min(idxB - 1, Math.max(0, gpsProjection.idx));
+        sliderAEl.value = idxA;
+        sliderBEl.value = idxB;
+        showToast('A anclado en vivo a tu GPS · Toca un destino B');
+      } else {
+        showToast('Seguimiento automático desactivado');
+      }
+      updateGpsLockBtn();
       updateSegmentSelection();
-      showToast(`Punto A fijado en Km ${gpsProjection.distKm.toFixed(1)}`);
     });
 
     btnGps.addEventListener('click', () => {
@@ -2379,11 +2624,13 @@
         gpsWatchId = null;
         gpsLastPos = null;
         gpsProjection = null;
+        autoGpsA = false;
         gpsGroup.clearLayers();
         gpsMarker = null;
         gpsCircle = null;
         btnGps.classList.remove('active');
         updateGpsOnRoute();
+        updateSegmentSelection(true);
         showToast('GPS desactivado');
         return;
       }
@@ -2463,6 +2710,8 @@
         const route = parseGPX(text, file.name);
         await ensurePersistentStorage(true);
         await idbPut('routes', route);
+        autoGpsA = false;
+        updateGpsLockBtn();
         loadRouteToView(route);
         closeModal('routesModal');
         showToast(`Ruta guardada (${route.totalDist.toFixed(1)} km)`);
@@ -2495,6 +2744,8 @@
         `;
 
         item.querySelector('.route-item-info').addEventListener('click', () => {
+          autoGpsA = false;
+          updateGpsLockBtn();
           loadRouteToView(r);
           closeModal('routesModal');
         });
@@ -2504,6 +2755,7 @@
           await idbDelete('routes', r.id);
           if (currentRoute && currentRoute.id === r.id) {
             currentRoute = null;
+            autoGpsA = false;
             routeGroup.clearLayers();
             segmentGroup.clearLayers();
             document.getElementById('topRouteName').textContent = 'Cargar o elegir GPX';
@@ -2522,11 +2774,12 @@
     }
 
     /* =========================================================================
-       10. UI: CAPAS, BOTTOM SHEET TÁCTIL, TEMA OSCURO Y MODALES
+       10. UI: CAPAS (TOPO / SAT / OSM), BOTTOM SHEET, TEMA OSCURO Y MODALES
        ========================================================================= */
     document.getElementById('btnLayerToggle').addEventListener('click', () => {
       map.removeLayer(leafletLayers[activeLayerId]);
-      activeLayerId = activeLayerId === 'topo' ? 'osm' : 'topo';
+      const nextIdx = (LAYER_ORDER.indexOf(activeLayerId) + 1) % LAYER_ORDER.length;
+      activeLayerId = LAYER_ORDER[nextIdx];
       leafletLayers[activeLayerId].addTo(map);
       localStorage.setItem('topogpx_layer', activeLayerId);
       const cfg = TILE_LAYERS_CONFIG[activeLayerId];
@@ -2582,6 +2835,10 @@
     });
 
     document.getElementById('btnOfflineModal').addEventListener('click', async () => {
+      downloadLayerId = activeLayerId;
+      document.querySelectorAll('[data-dl-layer]').forEach((b) =>
+        b.classList.toggle('active', b.dataset.dlLayer === downloadLayerId)
+      );
       await refreshOfflineModalInfo();
       openModal('offlineModal');
     });
