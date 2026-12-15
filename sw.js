@@ -1,4 +1,4 @@
-const CACHE_NAME = 'topogpx-shell-v4';
+const CACHE_NAME = 'topogpx-shell-v5';
 
 const PRECACHE_URLS = [
   './',
@@ -34,7 +34,6 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // Dejar pasar tiles de mapa: los administra IndexedDB dentro de la app
   if (
     url.hostname.includes('openstreetmap.org') ||
     url.hostname.includes('opentopomap.org') ||
