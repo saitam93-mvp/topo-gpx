@@ -172,7 +172,7 @@
       position: fixed;
       right: max(12px, env(safe-area-inset-right));
       top: calc(max(12px, env(safe-area-inset-top)) + 60px);
-      z-index: 1000;
+      z-index: 1010;
       display: flex;
       flex-direction: column;
       gap: 10px;
@@ -194,7 +194,7 @@
       font-size: 10px;
       font-weight: 700;
       gap: 2px;
-      transition: transform 0.1s ease, background 0.15s ease;
+      transition: transform 0.1s ease, background 0.15s ease, color 0.15s ease;
     }
 
     .fab:active { transform: scale(0.94); }
@@ -205,7 +205,162 @@
       border-color: transparent;
     }
 
+    .fab.muted {
+      color: var(--text-muted);
+      border-style: dashed;
+    }
+
     .fab svg { width: 20px; height: 20px; }
+
+    /* Panel flotante de Mapa Base y Visibilidad de Ruta */
+    .layers-popover {
+      position: fixed;
+      right: calc(max(12px, env(safe-area-inset-right)) + 58px);
+      top: calc(max(12px, env(safe-area-inset-top)) + 60px);
+      z-index: 1020;
+      width: min(264px, calc(100vw - 82px));
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 12px;
+      box-shadow: var(--shadow);
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .layers-popover.open {
+      display: flex;
+    }
+
+    .pop-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .pop-title {
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.2px;
+    }
+
+    .pop-close {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1;
+      cursor: pointer;
+    }
+
+    .pop-section-label {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      margin-bottom: 6px;
+    }
+
+    .layer-opts {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .layer-opt-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      text-align: left;
+      cursor: pointer;
+      transition: transform 0.1s ease, border-color 0.15s ease;
+    }
+
+    .layer-opt-btn:active { transform: scale(0.98); }
+
+    .layer-opt-btn.active {
+      border-color: var(--primary);
+      background: rgba(20, 184, 166, 0.14);
+      box-shadow: inset 0 0 0 1px var(--primary);
+    }
+
+    .layer-opt-name {
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+
+    .layer-opt-sub {
+      font-size: 10px;
+      color: var(--text-muted);
+      margin-top: 1px;
+    }
+
+    .layer-opt-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      border: 2px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .layer-opt-btn.active .layer-opt-dot {
+      background: var(--primary);
+      border-color: var(--primary);
+    }
+
+    .pop-divider {
+      height: 1px;
+      background: var(--border);
+      margin: 0;
+    }
+
+    .vis-presets {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+
+    .vis-preset-btn {
+      height: 32px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .vis-preset-btn.active {
+      background: var(--primary);
+      color: #ffffff;
+      border-color: transparent;
+    }
+
+    .opacity-slider {
+      width: 100%;
+      height: 28px;
+      margin: 0;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
 
     /* Bottom Sheet */
     .bottom-sheet {
@@ -905,14 +1060,28 @@
 
       .map-fabs {
         top: calc(max(8px, env(safe-area-inset-top)) + 48px);
-        gap: 8px;
+        gap: 6px;
       }
 
       .fab {
-        width: 44px;
-        height: 44px;
+        width: 42px;
+        height: 42px;
         border-radius: 12px;
+        font-size: 9px;
       }
+
+      .fab svg { width: 18px; height: 18px; }
+
+      .layers-popover {
+        top: calc(max(8px, env(safe-area-inset-top)) + 48px);
+        right: calc(max(12px, env(safe-area-inset-right)) + 50px);
+        max-height: calc(100dvh - 64px);
+        overflow-y: auto;
+        padding: 10px;
+        gap: 8px;
+      }
+
+      .layer-opt-btn { padding: 7px 10px; }
 
       .bottom-sheet {
         left: max(10px, env(safe-area-inset-left));
@@ -981,9 +1150,14 @@
 
   <!-- Botones flotantes derechos -->
   <div class="map-fabs">
-    <button class="fab" id="btnLayerToggle" title="Cambiar capa base (Topo / Satélite / OSM)">
+    <button class="fab" id="btnLayerToggle" title="Elegir mapa y visibilidad de ruta">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
       <span id="layerLabel">TOPO</span>
+    </button>
+
+    <button class="fab hidden" id="btnRouteVis" title="Alternar visibilidad de la ruta (100% / 30% / Oculta)">
+      <svg id="visFabIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+      <span id="visFabLabel">100%</span>
     </button>
 
     <button class="fab" id="btnGps" title="Mi ubicación GPS">
@@ -995,6 +1169,58 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
       <span>RUTA</span>
     </button>
+  </div>
+
+  <!-- Panel flotante: Selección directa de Mapa + Visibilidad de Ruta -->
+  <div class="layers-popover" id="layersPopover" role="dialog" aria-label="Mapa base y visibilidad de ruta">
+    <div class="pop-head">
+      <span class="pop-title">Mapa y visibilidad</span>
+      <button class="pop-close" id="btnCloseLayersPop" aria-label="Cerrar">&times;</button>
+    </div>
+
+    <div>
+      <div class="pop-section-label"><span>Mapa base</span></div>
+      <div class="layer-opts">
+        <button class="layer-opt-btn" data-layer-pick="topo">
+          <div>
+            <div class="layer-opt-name">OpenTopoMap</div>
+            <div class="layer-opt-sub">Curvas de nivel y relieve</div>
+          </div>
+          <span class="layer-opt-dot"></span>
+        </button>
+
+        <button class="layer-opt-btn" data-layer-pick="sat">
+          <div>
+            <div class="layer-opt-name">Satélite (Esri)</div>
+            <div class="layer-opt-sub">Imagen aérea real</div>
+          </div>
+          <span class="layer-opt-dot"></span>
+        </button>
+
+        <button class="layer-opt-btn" data-layer-pick="osm">
+          <div>
+            <div class="layer-opt-name">OpenStreetMap</div>
+            <div class="layer-opt-sub">Senderos y caminos estándar</div>
+          </div>
+          <span class="layer-opt-dot"></span>
+        </button>
+      </div>
+    </div>
+
+    <div class="pop-divider"></div>
+
+    <div>
+      <div class="pop-section-label">
+        <span>Visibilidad de ruta</span>
+        <strong id="popVisPct" style="color:var(--text);">100%</strong>
+      </div>
+      <div class="vis-presets">
+        <button class="vis-preset-btn" data-vis-preset="0">Oculta</button>
+        <button class="vis-preset-btn" data-vis-preset="30">Suave</button>
+        <button class="vis-preset-btn" data-vis-preset="100">Normal</button>
+      </div>
+      <input type="range" id="routeOpacitySlider" class="opacity-slider" min="0" max="100" step="5" value="100" aria-label="Opacidad de la ruta" />
+    </div>
   </div>
 
   <!-- Panel Inferior (Vertical) / Lateral Izquierdo (Horizontal) -->
@@ -1298,8 +1524,6 @@
     /* =========================================================================
        3. CONFIGURACIÓN DEL MAPA LEAFLET + 3 CAPAS OFFLINE (TOPO / SAT / OSM)
        ========================================================================= */
-    const LAYER_ORDER = ['topo', 'sat', 'osm'];
-
     const TILE_LAYERS_CONFIG = {
       topo: {
         id: 'topo',
@@ -1424,12 +1648,19 @@
     let activePace = localStorage.getItem('topogpx_pace') || 'mochila';
     if (!PACES[activePace]) activePace = 'mochila';
 
+    let routeOpacityPct = parseInt(localStorage.getItem('topogpx_route_opacity'), 10);
+    if (Number.isNaN(routeOpacityPct) || routeOpacityPct < 0 || routeOpacityPct > 100) {
+      routeOpacityPct = 100;
+    }
+
     let currentRoute = null;
     let idxA = 0;
     let idxB = 0;
     let destName = '';
     let wptTargetMode = 'B';
     let elevChart = null;
+    let baseLine = null;
+    let routeMarkers = [];
     let markerA = null;
     let markerB = null;
     let segmentLine = null;
@@ -1478,6 +1709,141 @@
 
     window.addEventListener('resize', handleViewportChange);
     window.addEventListener('orientationchange', handleViewportChange);
+
+    /* =========================================================================
+       4.2 CONTROL DIRECTO DE CAPA BASE Y VISIBILIDAD DE RUTA
+       ========================================================================= */
+    const layersPopover = document.getElementById('layersPopover');
+    const btnLayerToggle = document.getElementById('btnLayerToggle');
+    const btnRouteVis = document.getElementById('btnRouteVis');
+    const routeOpacitySlider = document.getElementById('routeOpacitySlider');
+
+    const EYE_OPEN_SVG =
+      '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>';
+    const EYE_OFF_SVG =
+      '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/>';
+
+    function setBaseLayer(layerId, silent = false) {
+      if (!TILE_LAYERS_CONFIG[layerId]) return;
+      if (activeLayerId !== layerId) {
+        map.removeLayer(leafletLayers[activeLayerId]);
+        activeLayerId = layerId;
+        leafletLayers[activeLayerId].addTo(map);
+        localStorage.setItem('topogpx_layer', activeLayerId);
+      }
+
+      const cfg = TILE_LAYERS_CONFIG[activeLayerId];
+      document.getElementById('layerLabel').textContent = cfg.label;
+      document.querySelectorAll('[data-layer-pick]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.layerPick === activeLayerId);
+      });
+
+      if (!silent) showToast(`Mapa: ${cfg.name}`);
+    }
+
+    function applyRouteVisibility(pct, save = true) {
+      routeOpacityPct = Math.max(0, Math.min(100, Math.round(pct)));
+      if (save) localStorage.setItem('topogpx_route_opacity', String(routeOpacityPct));
+
+      const alpha = routeOpacityPct / 100;
+
+      if (alpha === 0) {
+        if (map.hasLayer(routeGroup)) map.removeLayer(routeGroup);
+        if (map.hasLayer(segmentGroup)) map.removeLayer(segmentGroup);
+        map.closePopup();
+      } else {
+        if (!map.hasLayer(routeGroup)) routeGroup.addTo(map);
+        if (!map.hasLayer(segmentGroup)) segmentGroup.addTo(map);
+
+        if (baseLine) baseLine.setStyle({ opacity: 0.6 * alpha });
+        if (segmentLine) segmentLine.setStyle({ opacity: 0.95 * alpha });
+
+        const markerAlpha = Math.max(0.25, alpha);
+        routeMarkers.forEach((m) => m.setOpacity(markerAlpha));
+        if (markerA) markerA.setOpacity(markerAlpha);
+        if (markerB) markerB.setOpacity(markerAlpha);
+      }
+
+      // Sincronizar UI (panel flotante + botón rápido de ojo)
+      routeOpacitySlider.value = routeOpacityPct;
+      document.getElementById('popVisPct').textContent =
+        routeOpacityPct === 0 ? 'Oculta' : `${routeOpacityPct}%`;
+
+      document.querySelectorAll('[data-vis-preset]').forEach((btn) => {
+        const presetVal = parseInt(btn.dataset.visPreset, 10);
+        btn.classList.toggle('active', presetVal === routeOpacityPct);
+      });
+
+      const visIcon = document.getElementById('visFabIcon');
+      const visLabel = document.getElementById('visFabLabel');
+      visIcon.innerHTML = routeOpacityPct === 0 ? EYE_OFF_SVG : EYE_OPEN_SVG;
+      visLabel.textContent = routeOpacityPct === 0 ? 'OCULTA' : `${routeOpacityPct}%`;
+      btnRouteVis.classList.toggle('muted', routeOpacityPct === 0);
+      btnRouteVis.classList.toggle('active', routeOpacityPct > 0 && routeOpacityPct < 100);
+    }
+
+    function openLayersPopover() {
+      layersPopover.classList.add('open');
+      btnLayerToggle.classList.add('active');
+    }
+
+    function closeLayersPopover() {
+      layersPopover.classList.remove('open');
+      btnLayerToggle.classList.remove('active');
+    }
+
+    btnLayerToggle.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (layersPopover.classList.contains('open')) closeLayersPopover();
+      else openLayersPopover();
+    });
+
+    document.getElementById('btnCloseLayersPop').addEventListener('click', closeLayersPopover);
+
+    document.querySelectorAll('[data-layer-pick]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        setBaseLayer(btn.dataset.layerPick);
+      });
+    });
+
+    document.querySelectorAll('[data-vis-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = parseInt(btn.dataset.visPreset, 10);
+        applyRouteVisibility(val);
+      });
+    });
+
+    routeOpacitySlider.addEventListener('input', () => {
+      applyRouteVisibility(parseInt(routeOpacitySlider.value, 10));
+    });
+
+    // Botón rápido 1 toque: 100% -> 30% -> 0% (Oculta) -> 100%
+    btnRouteVis.addEventListener('click', (e) => {
+      e.stopPropagation();
+      let next = 100;
+      if (routeOpacityPct > 50) next = 30;
+      else if (routeOpacityPct > 0) next = 0;
+      else next = 100;
+
+      applyRouteVisibility(next);
+      showToast(next === 0 ? 'Ruta oculta' : next === 30 ? 'Ruta suave (30%)' : 'Ruta visible (100%)');
+    });
+
+    // Cerrar panel flotante al tocar o arrastrar el mapa
+    map.on('click dragstart', closeLayersPopover);
+    document.addEventListener('click', (e) => {
+      if (
+        layersPopover.classList.contains('open') &&
+        !layersPopover.contains(e.target) &&
+        !btnLayerToggle.contains(e.target)
+      ) {
+        closeLayersPopover();
+      }
+    });
+
+    // Inicializar estado visual del selector de capas y opacidad
+    setBaseLayer(activeLayerId, true);
+    applyRouteVisibility(routeOpacityPct, false);
 
     /* =========================================================================
        5. PARSEO GPX, PROYECCIÓN Y CÁLCULOS DE MONTAÑA (100% LOCAL)
@@ -1710,7 +2076,6 @@
       const maxIdx = currentRoute.points.length - 1;
       const targetIdx = Math.max(1, Math.min(maxIdx, ptIdx));
 
-      // Si el GPS está activo y el destino está más adelante, ancla A a tu GPS en vivo
       if (gpsProjection && gpsProjection.idx < targetIdx) {
         autoGpsA = true;
         idxA = gpsProjection.idx;
@@ -1781,8 +2146,9 @@
     };
 
     function handleTrackTap(e) {
-      if (!currentRoute) return;
+      if (!currentRoute || routeOpacityPct === 0) return;
       L.DomEvent.stopPropagation(e);
+      closeLayersPopover();
       const proj = projectPointToRoute(e.latlng.lat, e.latlng.lng, currentRoute.points);
       const p = currentRoute.points[proj.idx];
       const eleTxt = p.ele !== null ? ` · ${Math.round(p.ele)} m` : '';
@@ -1843,23 +2209,24 @@
       document.getElementById('emptyState').classList.add('hidden');
       document.getElementById('analysisPanel').classList.remove('hidden');
       document.getElementById('btnFitRoute').classList.remove('hidden');
+      btnRouteVis.classList.remove('hidden');
 
       document.getElementById('mDirection').textContent = route.reversed ? 'Invertida' : 'Original';
       document.getElementById('mWptCount').textContent = `${route.waypoints.length} wpts`;
 
       routeGroup.clearLayers();
       segmentGroup.clearLayers();
+      routeMarkers = [];
 
       const latLngs = route.points.map((p) => [p.lat, p.lon]);
 
-      // Área táctil ancha invisible sobre el track para elegir destino fácilmente con el dedo
       L.polyline(latLngs, {
         color: '#000000',
         weight: 22,
         opacity: 0
       }).on('click', handleTrackTap).addTo(routeGroup);
 
-      const baseLine = L.polyline(latLngs, {
+      baseLine = L.polyline(latLngs, {
         color: '#2563eb',
         weight: 4,
         opacity: 0.6
@@ -1867,12 +2234,13 @@
 
       const pStart = route.points[0];
       const pEnd = route.points[route.points.length - 1];
-      L.marker([pStart.lat, pStart.lon], { icon: makePinIcon('I', 'pin-start', 24) })
+      const mStart = L.marker([pStart.lat, pStart.lon], { icon: makePinIcon('I', 'pin-start', 24) })
         .bindPopup(() => `<strong>Inicio</strong><br>${pStart.ele !== null ? Math.round(pStart.ele) + ' m' : ''}${buildGpsDistanceHtml(0)}`)
         .addTo(routeGroup);
+      routeMarkers.push(mStart);
 
       const lastIdx = route.points.length - 1;
-      L.marker([pEnd.lat, pEnd.lon], { icon: makePinIcon('F', 'pin-end', 24) })
+      const mEnd = L.marker([pEnd.lat, pEnd.lon], { icon: makePinIcon('F', 'pin-end', 24) })
         .bindPopup(() => `
           <strong>Fin de ruta</strong>
           <div style="font-size:11px;color:#64748b;">Km ${route.totalDist.toFixed(2)}</div>
@@ -1882,10 +2250,10 @@
           </div>
         `)
         .addTo(routeGroup);
+      routeMarkers.push(mEnd);
 
-      // Waypoints con cálculo dinámico desde GPS al abrir el popup
       route.waypoints.forEach((w, i) => {
-        L.marker([w.lat, w.lon], { icon: makePinIcon('W', 'pin-wpt', 20) })
+        const mw = L.marker([w.lat, w.lon], { icon: makePinIcon('W', 'pin-wpt', 20) })
           .bindPopup(() => `
             <strong>${escapeHtml(w.name)}</strong>
             <div style="font-size:11px;color:#64748b;">Km ${w.dist.toFixed(2)}${w.desc ? ' · ' + escapeHtml(w.desc) : ''}</div>
@@ -1896,6 +2264,7 @@
             </div>
           `)
           .addTo(routeGroup);
+        routeMarkers.push(mw);
       });
 
       renderWaypointChips(route);
@@ -1927,9 +2296,16 @@
         zIndexOffset: 500
       }).addTo(segmentGroup);
 
+      // Si se importa una ruta nueva y estaba oculta, hacerla visible de inmediato
+      if (opts.forceVisible && routeOpacityPct === 0) {
+        applyRouteVisibility(100);
+      } else {
+        applyRouteVisibility(routeOpacityPct, false);
+      }
+
       if (!opts.keepBounds) {
         setSheetMinimized(false);
-        map.fitBounds(baseLine.getBounds(), getMapFitPadding());
+        map.fitBounds(L.latLngBounds(latLngs), getMapFitPadding());
       }
 
       initElevationChart(route);
@@ -2551,7 +2927,6 @@
       gpsProjection = projectPointToRoute(gpsLastPos.lat, gpsLastPos.lon, currentRoute.points);
       const maxIdx = currentRoute.points.length - 1;
 
-      // Si el modo "Seguir GPS" está activo, mover A en vivo con el usuario
       if (autoGpsA && !fromSegmentUpdate) {
         const clampedGps = Math.min(idxB - 1, Math.max(0, gpsProjection.idx));
         if (clampedGps !== idxA && gpsProjection.idx < idxB) {
@@ -2712,7 +3087,7 @@
         await idbPut('routes', route);
         autoGpsA = false;
         updateGpsLockBtn();
-        loadRouteToView(route);
+        loadRouteToView(route, { forceVisible: true });
         closeModal('routesModal');
         showToast(`Ruta guardada (${route.totalDist.toFixed(1)} km)`);
       } catch (err) {
@@ -2746,7 +3121,7 @@
         item.querySelector('.route-item-info').addEventListener('click', () => {
           autoGpsA = false;
           updateGpsLockBtn();
-          loadRouteToView(r);
+          loadRouteToView(r, { forceVisible: true });
           closeModal('routesModal');
         });
 
@@ -2758,11 +3133,14 @@
             autoGpsA = false;
             routeGroup.clearLayers();
             segmentGroup.clearLayers();
+            routeMarkers = [];
+            baseLine = null;
             document.getElementById('topRouteName').textContent = 'Cargar o elegir GPX';
             document.getElementById('sheetTitle').textContent = 'TopoGPX Offline';
             document.getElementById('emptyState').classList.remove('hidden');
             document.getElementById('analysisPanel').classList.add('hidden');
             document.getElementById('btnFitRoute').classList.add('hidden');
+            btnRouteVis.classList.add('hidden');
             localStorage.removeItem('topogpx_last_route');
           }
           renderRoutesList();
@@ -2774,19 +3152,8 @@
     }
 
     /* =========================================================================
-       10. UI: CAPAS (TOPO / SAT / OSM), BOTTOM SHEET, TEMA OSCURO Y MODALES
+       10. UI: BOTTOM SHEET, TEMA OSCURO Y MODALES
        ========================================================================= */
-    document.getElementById('btnLayerToggle').addEventListener('click', () => {
-      map.removeLayer(leafletLayers[activeLayerId]);
-      const nextIdx = (LAYER_ORDER.indexOf(activeLayerId) + 1) % LAYER_ORDER.length;
-      activeLayerId = LAYER_ORDER[nextIdx];
-      leafletLayers[activeLayerId].addTo(map);
-      localStorage.setItem('topogpx_layer', activeLayerId);
-      const cfg = TILE_LAYERS_CONFIG[activeLayerId];
-      document.getElementById('layerLabel').textContent = cfg.label;
-      showToast(`Capa: ${cfg.name}`);
-    });
-
     document.getElementById('btnFitRoute').addEventListener('click', fitCurrentRoute);
 
     const bottomSheet = document.getElementById('bottomSheet');
@@ -2822,6 +3189,7 @@
     });
 
     function openModal(id) {
+      closeLayersPopover();
       document.getElementById(id).classList.add('open');
     }
 
