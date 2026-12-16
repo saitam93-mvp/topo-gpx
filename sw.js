@@ -1,4 +1,4 @@
-const CACHE_NAME = 'topogpx-shell-v5';
+const CACHE_NAME = 'topogpx-shell-v6';
 
 const PRECACHE_URLS = [
   './',
@@ -37,7 +37,9 @@ self.addEventListener('fetch', (event) => {
   if (
     url.hostname.includes('openstreetmap.org') ||
     url.hostname.includes('opentopomap.org') ||
-    url.hostname.includes('arcgisonline.com')
+    url.hostname.includes('arcgisonline.com') ||
+    url.hostname.includes('s3.amazonaws.com') ||
+    url.hostname.includes('api.open-meteo.com')
   ) {
     return;
   }
