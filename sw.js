@@ -1,4 +1,4 @@
-const CACHE_NAME = 'topogpx-shell-v9';
+const CACHE_NAME = 'topogpx-shell-v10';
 
 const PRECACHE_URLS = [
   './',
