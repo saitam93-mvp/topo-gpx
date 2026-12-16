@@ -40,8 +40,9 @@
       <span class="route-chip-text" id="topRouteName">Cargar o elegir GPX</span>
     </button>
 
-    <button class="btn-pill btn-icon" id="btnOfflineModal" title="Descargar y gestionar zonas offline">
+    <button class="btn-pill btn-icon" id="btnOfflineModal" title="Descargar y gestionar zonas offline" style="position:relative;">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      <span class="icon-badge hidden" id="offlineJobDot"></span>
     </button>
 
     <button class="btn-pill btn-icon" id="btnTheme" title="Modo oscuro">
@@ -314,7 +315,7 @@
     </div>
   </div>
 
-  <!-- Modal: Descarga y Gestión de Zonas Offline -->
+  <!-- Modal: Descarga Híbrida (Segundo Plano + Reanudable) y Gestión de Zonas -->
   <div class="modal-backdrop" id="offlineModal">
     <div class="modal-card">
       <div class="modal-header">
@@ -330,6 +331,21 @@
 
       <!-- Pestaña 1: Nueva Descarga -->
       <div id="offTabDownload" class="modal-tab-body">
+        <!-- Banner de descarga activa en segundo plano o pendiente por reanudar -->
+        <div class="job-banner hidden" id="activeJobBox">
+          <div class="job-banner-head">
+            <strong id="activeJobTitle">Descarga en curso</strong>
+            <span id="activeJobSub" style="font-size:11px;color:var(--text-muted);">--</span>
+          </div>
+          <div class="progress-bar-bg" id="activeJobProgressWrap">
+            <div class="progress-bar-fill" id="activeJobProgressFill"></div>
+          </div>
+          <div class="job-banner-actions">
+            <button class="btn-mini-primary" id="btnResumeJob">▶ Reanudar faltantes</button>
+            <button class="btn-mini-sec" id="btnDiscardJob">Descartar</button>
+          </div>
+        </div>
+
         <div class="dl-area-box">
           <div class="dl-area-row">
             <span style="color:var(--text-muted);font-weight:600;">Área:</span>
@@ -341,41 +357,70 @@
           </div>
         </div>
 
-        <input type="text" id="offZoneNameInput" class="text-input" placeholder="Nombre de la zona a guardar (ej: Villarrica)" maxlength="60" />
+        <input type="text" id="offZoneNameInput" class="text-input" placeholder="Nombre de la zona (ej: Villarrica)" maxlength="60" />
 
+        <!-- Mapas con selector de zoom independiente -->
         <div class="dl-cards">
-          <label class="dl-card" id="cardDlTopo">
-            <input type="checkbox" id="chkLayerTopo" checked />
-            <div class="dl-card-main">
-              <div class="dl-card-title">Mapa Topográfico</div>
-              <div class="dl-card-sub">Curvas de nivel y relieve (OpenTopo)</div>
+          <div class="dl-card" id="cardDlTopo">
+            <label class="dl-card-check">
+              <input type="checkbox" id="chkLayerTopo" checked />
+              <div class="dl-card-main">
+                <div class="dl-card-title">Topográfico</div>
+                <div class="dl-card-sub">Curvas de nivel (OpenTopo)</div>
+              </div>
+            </label>
+            <div class="dl-card-right">
+              <select class="dl-zoom-select" id="zoomLayerTopo" aria-label="Zoom Topográfico">
+                <option value="14">z14</option>
+                <option value="15" selected>z15</option>
+              </select>
+              <span class="dl-status-badge" id="badgeLayerTopo">0 MB</span>
             </div>
-            <span class="dl-status-badge" id="badgeLayerTopo">Sin descargar</span>
-          </label>
+          </div>
 
-          <label class="dl-card" id="cardDlSat">
-            <input type="checkbox" id="chkLayerSat" />
-            <div class="dl-card-main">
-              <div class="dl-card-title">Imagen Satelital</div>
-              <div class="dl-card-sub">Fotos aéreas reales (Esri)</div>
+          <div class="dl-card" id="cardDlSat">
+            <label class="dl-card-check">
+              <input type="checkbox" id="chkLayerSat" />
+              <div class="dl-card-main">
+                <div class="dl-card-title">Imagen Satelital</div>
+                <div class="dl-card-sub">Foto aérea real (Esri)</div>
+              </div>
+            </label>
+            <div class="dl-card-right">
+              <select class="dl-zoom-select" id="zoomLayerSat" aria-label="Zoom Satélite">
+                <option value="14" selected>z14</option>
+                <option value="15">z15</option>
+              </select>
+              <span class="dl-status-badge" id="badgeLayerSat">0 MB</span>
             </div>
-            <span class="dl-status-badge" id="badgeLayerSat">Sin descargar</span>
-          </label>
+          </div>
 
-          <label class="dl-card" id="cardDlOsm">
-            <input type="checkbox" id="chkLayerOsm" />
-            <div class="dl-card-main">
-              <div class="dl-card-title">Mapa Estándar (OSM)</div>
-              <div class="dl-card-sub">Calles, caminos y senderos base</div>
+          <div class="dl-card" id="cardDlOsm">
+            <label class="dl-card-check">
+              <input type="checkbox" id="chkLayerOsm" />
+              <div class="dl-card-main">
+                <div class="dl-card-title">Estándar (OSM)</div>
+                <div class="dl-card-sub">Calles y senderos base</div>
+              </div>
+            </label>
+            <div class="dl-card-right">
+              <select class="dl-zoom-select" id="zoomLayerOsm" aria-label="Zoom OSM">
+                <option value="14" selected>z14</option>
+                <option value="15">z15</option>
+              </select>
+              <span class="dl-status-badge" id="badgeLayerOsm">0 MB</span>
             </div>
-            <span class="dl-status-badge" id="badgeLayerOsm">Sin descargar</span>
-          </label>
+          </div>
         </div>
 
-        <div class="seg-group cols-2" id="dlZoomPills">
-          <button class="seg-btn" data-dl-zoom="14">Detalle normal (z11–14)</button>
-          <button class="seg-btn active" data-dl-zoom="15">Detalle alto (z11–15)</button>
-        </div>
+        <!-- Opción de segundo plano (Background Fetch) -->
+        <label class="bg-check-row" id="bgFetchRow">
+          <input type="checkbox" id="chkBgFetch" checked />
+          <div>
+            <div>Descargar en segundo plano (Android)</div>
+            <small id="bgFetchHint">Muestra notificación nativa; puedes bloquear la pantalla</small>
+          </div>
+        </label>
 
         <div class="dl-extras-box">
           <div id="offExtrasStatus">Incluye automático: Altimetría DEM, senderos/calles, ríos y campings.</div>
@@ -390,7 +435,7 @@
         <div id="dlStatusText" style="font-size:12px;color:var(--text-muted);text-align:center;" class="hidden"></div>
 
         <button class="big-cta" id="btnStartDownload">Descargar zona</button>
-        <button class="btn-secondary hidden" id="btnCancelDownload" style="height:44px;">Cancelar descarga</button>
+        <button class="btn-secondary hidden" id="btnCancelDownload" style="height:44px;">Pausar descarga</button>
       </div>
 
       <!-- Pestaña 2: Zonas Guardadas -->
