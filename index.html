@@ -27,6 +27,7 @@
       --primary: #0f766e;
       --primary-hover: #0d9488;
       --accent: #f97316;
+      --osm-purple: #9333ea;
       --point-a: #10b981;
       --point-b: #ef4444;
       --gps-blue: #2563eb;
@@ -45,6 +46,7 @@
       --border: #334155;
       --primary: #14b8a6;
       --primary-hover: #2dd4bf;
+      --osm-purple: #a855f7;
       --warn-bg: rgba(245, 158, 11, 0.22);
       --warn-text: #fbbf24;
       --shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
@@ -77,13 +79,8 @@
       background: #d8e2dc;
     }
 
-    [data-theme="dark"] #map {
-      background: #0f172a;
-    }
-
-    [data-theme="dark"] .leaflet-tile-pane {
-      filter: brightness(0.86) contrast(1.05);
-    }
+    [data-theme="dark"] #map { background: #0f172a; }
+    [data-theme="dark"] .leaflet-tile-pane { filter: brightness(0.86) contrast(1.05); }
 
     .leaflet-control-attribution {
       font-size: 9px !important;
@@ -125,12 +122,7 @@
     }
 
     .btn-pill:active { transform: scale(0.96); }
-
-    .btn-icon {
-      width: 46px;
-      padding: 0;
-      flex-shrink: 0;
-    }
+    .btn-icon { width: 46px; padding: 0; flex-shrink: 0; }
 
     .route-chip {
       flex: 1;
@@ -161,11 +153,7 @@
       display: none;
     }
 
-    .offline-badge.visible {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-    }
+    .offline-badge.visible { display: inline-flex; align-items: center; gap: 5px; }
 
     /* Botones flotantes derechos */
     .map-fabs {
@@ -198,24 +186,9 @@
     }
 
     .fab:active { transform: scale(0.94); }
-
-    .fab.active {
-      background: var(--primary);
-      color: #ffffff;
-      border-color: transparent;
-    }
-
-    .fab.draw-active {
-      background: var(--accent);
-      color: #ffffff;
-      border-color: transparent;
-    }
-
-    .fab.muted {
-      color: var(--text-muted);
-      border-style: dashed;
-    }
-
+    .fab.active { background: var(--primary); color: #ffffff; border-color: transparent; }
+    .fab.draw-active { background: var(--accent); color: #ffffff; border-color: transparent; }
+    .fab.muted { color: var(--text-muted); border-style: dashed; }
     .fab svg { width: 20px; height: 20px; }
 
     /* Barra flotante de dibujo de polilínea */
@@ -244,23 +217,37 @@
       gap: 8px;
     }
 
-    .draw-stats {
-      font-size: 13px;
-      font-weight: 700;
-      line-height: 1.25;
+    .draw-stats { font-size: 13px; font-weight: 700; line-height: 1.25; }
+    .draw-hint { font-size: 11px; font-weight: 500; color: var(--text-muted); margin-top: 2px; }
+
+    .draw-top-btns {
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
     }
 
-    .draw-hint {
+    .btn-draw-snap {
+      height: 30px;
+      padding: 0 9px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
       font-size: 11px;
-      font-weight: 500;
-      color: var(--text-muted);
-      margin-top: 2px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .btn-draw-snap.on {
+      border-color: var(--osm-purple);
+      background: rgba(147, 51, 234, 0.14);
+      color: var(--osm-purple);
     }
 
     .btn-draw-gps {
-      flex-shrink: 0;
       height: 30px;
-      padding: 0 10px;
+      padding: 0 9px;
       border-radius: 9px;
       border: 1px solid var(--gps-blue);
       background: rgba(37, 99, 235, 0.1);
@@ -288,10 +275,7 @@
       cursor: pointer;
     }
 
-    .btn-draw-sec:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
+    .btn-draw-sec:disabled { opacity: 0.45; cursor: not-allowed; }
 
     .btn-draw-finish {
       height: 40px;
@@ -305,18 +289,17 @@
       cursor: pointer;
     }
 
-    .btn-draw-finish:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
+    .btn-draw-finish:disabled { opacity: 0.45; cursor: not-allowed; }
 
-    /* Panel flotante de Mapa Base y Visibilidad de Ruta */
+    /* Panel flotante de Mapa Base, Senderos OSM y Visibilidad */
     .layers-popover {
       position: fixed;
       right: calc(max(12px, env(safe-area-inset-right)) + 58px);
       top: calc(max(12px, env(safe-area-inset-top)) + 60px);
       z-index: 1020;
-      width: min(264px, calc(100vw - 82px));
+      width: min(274px, calc(100vw - 82px));
+      max-height: calc(100dvh - 100px);
+      overflow-y: auto;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 18px;
@@ -329,17 +312,8 @@
 
     .layers-popover.open { display: flex; }
 
-    .pop-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    .pop-title {
-      font-size: 13px;
-      font-weight: 800;
-      letter-spacing: 0.2px;
-    }
+    .pop-head { display: flex; align-items: center; justify-content: space-between; }
+    .pop-title { font-size: 13px; font-weight: 800; letter-spacing: 0.2px; }
 
     .pop-close {
       width: 28px;
@@ -366,18 +340,14 @@
       margin-bottom: 6px;
     }
 
-    .layer-opts {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
+    .layer-opts { display: flex; flex-direction: column; gap: 6px; }
 
     .layer-opt-btn {
       display: flex;
       align-items: center;
       justify-content: space-between;
       width: 100%;
-      padding: 9px 11px;
+      padding: 8px 10px;
       border-radius: 12px;
       border: 1px solid var(--border);
       background: var(--surface-alt);
@@ -395,17 +365,8 @@
       box-shadow: inset 0 0 0 1px var(--primary);
     }
 
-    .layer-opt-name {
-      font-size: 13px;
-      font-weight: 700;
-      line-height: 1.2;
-    }
-
-    .layer-opt-sub {
-      font-size: 10px;
-      color: var(--text-muted);
-      margin-top: 1px;
-    }
+    .layer-opt-name { font-size: 13px; font-weight: 700; line-height: 1.2; }
+    .layer-opt-sub { font-size: 10px; color: var(--text-muted); margin-top: 1px; }
 
     .layer-opt-dot {
       width: 10px;
@@ -420,17 +381,40 @@
       border-color: var(--primary);
     }
 
-    .pop-divider {
-      height: 1px;
-      background: var(--border);
-      margin: 0;
+    .pop-divider { height: 1px; background: var(--border); margin: 0; }
+
+    .osm-pop-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
     }
+
+    .osm-pop-btn {
+      height: 34px;
+      padding: 0 8px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .osm-pop-btn.active {
+      background: var(--osm-purple);
+      color: #ffffff;
+      border-color: transparent;
+    }
+
+    .osm-pop-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
     .vis-presets {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
       gap: 6px;
-      margin-bottom: 8px;
+      margin-bottom: 6px;
     }
 
     .vis-preset-btn {
@@ -452,7 +436,7 @@
 
     .opacity-slider {
       width: 100%;
-      height: 28px;
+      height: 26px;
       margin: 0;
       accent-color: var(--primary);
       cursor: pointer;
@@ -481,26 +465,9 @@
       transform: translateY(calc(100% - 62px - env(safe-area-inset-bottom)));
     }
 
-    .sheet-handle-area {
-      padding: 10px 16px 8px;
-      cursor: pointer;
-      touch-action: none;
-    }
-
-    .sheet-pill {
-      width: 42px;
-      height: 5px;
-      border-radius: 999px;
-      background: var(--border);
-      margin: 0 auto 8px;
-    }
-
-    .sheet-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-    }
+    .sheet-handle-area { padding: 10px 16px 8px; cursor: pointer; touch-action: none; }
+    .sheet-pill { width: 42px; height: 5px; border-radius: 999px; background: var(--border); margin: 0 auto 8px; }
+    .sheet-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 
     .sheet-title {
       font-size: 15px;
@@ -522,30 +489,12 @@
       flex-shrink: 0;
     }
 
-    .sheet-body {
-      padding: 2px 14px 8px;
-      overflow-y: auto;
-      overscroll-behavior: contain;
-    }
+    .sheet-body { padding: 2px 14px 8px; overflow-y: auto; overscroll-behavior: contain; }
 
     /* Estado vacío */
-    .empty-state {
-      text-align: center;
-      padding: 12px 6px 16px;
-    }
-
-    .empty-state p {
-      margin: 0 0 12px;
-      font-size: 13px;
-      color: var(--text-muted);
-      line-height: 1.4;
-    }
-
-    .empty-actions {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
+    .empty-state { text-align: center; padding: 12px 6px 16px; }
+    .empty-state p { margin: 0 0 12px; font-size: 13px; color: var(--text-muted); line-height: 1.4; }
+    .empty-actions { display: flex; flex-direction: column; gap: 8px; }
 
     .big-cta {
       width: 100%;
@@ -596,24 +545,9 @@
       font-weight: 600;
     }
 
-    .gps-track-bar.off-route {
-      background: var(--warn-bg);
-      border-color: rgba(245, 158, 11, 0.5);
-    }
-
-    .gps-track-info {
-      min-width: 0;
-      flex: 1;
-      line-height: 1.32;
-    }
-
-    .gps-off-badge {
-      display: inline-block;
-      font-size: 11px;
-      font-weight: 700;
-      color: var(--warn-text);
-      margin-left: 4px;
-    }
+    .gps-track-bar.off-route { background: var(--warn-bg); border-color: rgba(245, 158, 11, 0.5); }
+    .gps-track-info { min-width: 0; flex: 1; line-height: 1.32; }
+    .gps-off-badge { display: inline-block; font-size: 11px; font-weight: 700; color: var(--warn-text); margin-left: 4px; }
 
     .btn-gps-a {
       flex-shrink: 0;
@@ -629,20 +563,11 @@
       white-space: nowrap;
     }
 
-    .btn-gps-a.locked {
-      background: var(--gps-blue);
-      color: #ffffff;
-    }
-
+    .btn-gps-a.locked { background: var(--gps-blue); color: #ffffff; }
     .btn-gps-a:active { transform: scale(0.95); }
 
     /* Tarjetas de métricas (3x2) */
-    .metrics-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 6px;
-      margin-bottom: 8px;
-    }
+    .metrics-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
 
     .metric-card {
       background: var(--surface-alt);
@@ -652,28 +577,10 @@
       text-align: center;
     }
 
-    .metric-card.clickable {
-      cursor: pointer;
-      border-color: rgba(20, 184, 166, 0.45);
-    }
-
+    .metric-card.clickable { cursor: pointer; border-color: rgba(20, 184, 166, 0.45); }
     .metric-card.clickable:active { transform: scale(0.97); }
-
-    .metric-label {
-      font-size: 10px;
-      font-weight: 600;
-      color: var(--text-muted);
-      text-transform: uppercase;
-      letter-spacing: 0.3px;
-      margin-bottom: 1px;
-    }
-
-    .metric-value {
-      font-size: 14px;
-      font-weight: 800;
-      color: var(--text);
-      line-height: 1.2;
-    }
+    .metric-label { font-size: 10px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.3px; margin-bottom: 1px; }
+    .metric-value { font-size: 14px; font-weight: 800; color: var(--text); line-height: 1.2; }
 
     .metric-sub {
       font-size: 10px;
@@ -690,20 +597,10 @@
     .pace-pill { color: var(--primary); }
 
     /* Gráfico altimétrico */
-    .chart-wrap {
-      position: relative;
-      height: 136px;
-      width: 100%;
-      margin-bottom: 6px;
-    }
+    .chart-wrap { position: relative; height: 136px; width: 100%; margin-bottom: 6px; }
 
     /* Tira táctil de Waypoints */
-    .wpt-strip-wrap {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      margin-bottom: 6px;
-    }
+    .wpt-strip-wrap { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
 
     .wpt-target-btn {
       flex-shrink: 0;
@@ -718,24 +615,10 @@
       cursor: pointer;
     }
 
-    .wpt-target-btn.mode-a {
-      border-color: var(--point-a);
-      color: var(--point-a);
-    }
+    .wpt-target-btn.mode-a { border-color: var(--point-a); color: var(--point-a); }
+    .wpt-target-btn.mode-b { border-color: var(--point-b); color: var(--point-b); }
 
-    .wpt-target-btn.mode-b {
-      border-color: var(--point-b);
-      color: var(--point-b);
-    }
-
-    .wpt-chips {
-      display: flex;
-      gap: 6px;
-      overflow-x: auto;
-      padding-bottom: 2px;
-      scrollbar-width: none;
-    }
-
+    .wpt-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
     .wpt-chips::-webkit-scrollbar { display: none; }
 
     .wpt-chip {
@@ -755,67 +638,18 @@
     }
 
     .wpt-chip:active { transform: scale(0.95); }
-
-    .wpt-chip-km {
-      color: var(--text-muted);
-      font-weight: 700;
-    }
+    .wpt-chip-km { color: var(--text-muted); font-weight: 700; }
 
     /* Slider doble táctil A - B */
     .slider-section { padding: 2px 4px 4px; }
+    .slider-labels { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 700; margin-bottom: 4px; }
+    .tag-a { color: var(--point-a); display: inline-flex; align-items: center; gap: 5px; }
+    .tag-b { color: var(--point-b); display: inline-flex; align-items: center; gap: 5px; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 
-    .slider-labels {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 12px;
-      font-weight: 700;
-      margin-bottom: 4px;
-    }
-
-    .tag-a {
-      color: var(--point-a);
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-    }
-
-    .tag-b {
-      color: var(--point-b);
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-    }
-
-    .dot {
-      width: 9px;
-      height: 9px;
-      border-radius: 50%;
-      display: inline-block;
-    }
-
-    .dual-range {
-      position: relative;
-      height: 36px;
-      display: flex;
-      align-items: center;
-    }
-
-    .range-track {
-      position: absolute;
-      left: 0;
-      right: 0;
-      height: 8px;
-      border-radius: 999px;
-      background: var(--border);
-    }
-
-    .range-fill {
-      position: absolute;
-      height: 8px;
-      border-radius: 999px;
-      background: var(--accent);
-    }
+    .dual-range { position: relative; height: 36px; display: flex; align-items: center; }
+    .range-track { position: absolute; left: 0; right: 0; height: 8px; border-radius: 999px; background: var(--border); }
+    .range-fill { position: absolute; height: 8px; border-radius: 999px; background: var(--accent); }
 
     .dual-range input[type="range"] {
       position: absolute;
@@ -856,12 +690,7 @@
     #sliderB::-webkit-slider-thumb { background: var(--point-b); }
     #sliderB::-moz-range-thumb { background: var(--point-b); }
 
-    .sheet-actions {
-      display: grid;
-      grid-template-columns: 1fr 1fr 1fr;
-      gap: 6px;
-      margin-top: 6px;
-    }
+    .sheet-actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-top: 6px; }
 
     .btn-secondary {
       height: 38px;
@@ -890,11 +719,7 @@
       line-height: 1.35;
     }
 
-    .popup-ab-row {
-      display: flex;
-      gap: 6px;
-      margin-top: 7px;
-    }
+    .popup-ab-row { display: flex; gap: 6px; margin-top: 7px; }
 
     .popup-ab-btn {
       flex: 1;
@@ -908,12 +733,8 @@
       white-space: nowrap;
     }
 
-    /* Selectores segmentados y checkbox en modal offline */
-    .seg-group {
-      display: grid;
-      gap: 6px;
-    }
-
+    /* Selectores segmentados y checkboxes en modal offline */
+    .seg-group { display: grid; gap: 6px; }
     .seg-group.cols-3 { grid-template-columns: repeat(3, 1fr); }
     .seg-group.cols-2 { grid-template-columns: repeat(2, 1fr); }
 
@@ -928,11 +749,9 @@
       cursor: pointer;
     }
 
-    .seg-btn.active {
-      background: var(--primary);
-      color: #ffffff;
-      border-color: transparent;
-    }
+    .seg-btn.active { background: var(--primary); color: #ffffff; border-color: transparent; }
+
+    .check-stack { display: flex; flex-direction: column; gap: 6px; }
 
     .dem-check-row {
       display: flex;
@@ -947,13 +766,7 @@
       cursor: pointer;
     }
 
-    .dem-check-row input {
-      width: 17px;
-      height: 17px;
-      accent-color: var(--primary);
-      margin: 0;
-      flex-shrink: 0;
-    }
+    .dem-check-row input { width: 17px; height: 17px; accent-color: var(--primary); margin: 0; flex-shrink: 0; }
 
     /* Modales */
     .modal-backdrop {
@@ -972,7 +785,7 @@
     .modal-card {
       width: 100%;
       max-width: 520px;
-      max-height: 86dvh;
+      max-height: 88dvh;
       background: var(--surface);
       border-top-left-radius: 22px;
       border-top-right-radius: 22px;
@@ -984,17 +797,8 @@
       overflow-y: auto;
     }
 
-    .modal-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    .modal-header h2 {
-      margin: 0;
-      font-size: 17px;
-      font-weight: 800;
-    }
+    .modal-header { display: flex; align-items: center; justify-content: space-between; }
+    .modal-header h2 { margin: 0; font-size: 17px; font-weight: 800; }
 
     .close-btn {
       width: 36px;
@@ -1008,13 +812,7 @@
       cursor: pointer;
     }
 
-    .routes-list {
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      max-height: 45dvh;
-    }
+    .routes-list { overflow-y: auto; display: flex; flex-direction: column; gap: 8px; max-height: 45dvh; }
 
     .route-item {
       display: flex;
@@ -1028,32 +826,11 @@
       cursor: pointer;
     }
 
-    .route-item.selected {
-      border-color: var(--primary);
-      box-shadow: inset 0 0 0 1px var(--primary);
-    }
-
+    .route-item.selected { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
     .route-item-info { min-width: 0; flex: 1; }
-
-    .route-item-name {
-      font-size: 14px;
-      font-weight: 700;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .route-item-meta {
-      font-size: 12px;
-      color: var(--text-muted);
-      margin-top: 2px;
-    }
-
-    .route-item-btns {
-      display: flex;
-      gap: 6px;
-      flex-shrink: 0;
-    }
+    .route-item-name { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .route-item-meta { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+    .route-item-btns { display: flex; gap: 6px; flex-shrink: 0; }
 
     .btn-exp {
       width: 36px;
@@ -1087,49 +864,28 @@
       line-height: 1.45;
     }
 
-    .info-row {
-      display: flex;
-      justify-content: space-between;
-      gap: 8px;
-      margin-bottom: 4px;
-    }
-
+    .info-row { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
     .info-row:last-child { margin-bottom: 0; }
+    .info-sub { font-size: 11px; color: var(--text-muted); text-align: right; margin-top: -2px; margin-bottom: 4px; }
 
-    .info-sub {
-      font-size: 11px;
-      color: var(--text-muted);
-      text-align: right;
-      margin-top: -2px;
-      margin-bottom: 4px;
-    }
-
-    .progress-bar-bg {
-      width: 100%;
-      height: 12px;
-      border-radius: 999px;
-      background: var(--border);
-      overflow: hidden;
-      display: none;
-    }
-
+    .progress-bar-bg { width: 100%; height: 12px; border-radius: 999px; background: var(--border); overflow: hidden; display: none; }
     .progress-bar-bg.visible { display: block; }
+    .progress-bar-fill { height: 100%; width: 0%; background: var(--primary); transition: width 0.15s linear; }
 
-    .progress-bar-fill {
-      height: 100%;
-      width: 0%;
-      background: var(--primary);
-      transition: width 0.15s linear;
+    .danger-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
     }
 
     .btn-danger-outline {
       width: 100%;
-      height: 44px;
-      border-radius: 12px;
+      height: 40px;
+      border-radius: 11px;
       border: 1px solid var(--danger);
       background: transparent;
       color: var(--danger);
-      font-size: 14px;
+      font-size: 12px;
       font-weight: 700;
       cursor: pointer;
     }
@@ -1153,6 +909,7 @@
     .pin-b { background: #ef4444; font-size: 13px; }
     .pin-wpt { background: #3b82f6; font-size: 10px; }
     .pin-draw { background: #f97316; font-size: 11px; cursor: grab; }
+    .pin-draw-snap { background: #9333ea; font-size: 11px; cursor: grab; }
 
     .gps-dot {
       width: 16px;
@@ -1180,33 +937,21 @@
       opacity: 0;
       pointer-events: none;
       transition: opacity 0.2s ease, transform 0.2s ease;
-      max-width: 88vw;
+      max-width: 90vw;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
 
-    .toast.show {
-      opacity: 1;
-      transform: translateX(-50%) translateY(0);
-    }
-
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
     .hidden { display: none !important; }
 
     /* =========================================================================
        DISEÑO ADAPTADO A MODO HORIZONTAL (LANDSCAPE) EN CELULARES
        ========================================================================= */
     @media (orientation: landscape) and (max-height: 600px) {
-      .top-bar {
-        top: max(8px, env(safe-area-inset-top));
-        gap: 6px;
-      }
-
-      .btn-pill {
-        height: 40px;
-        font-size: 13px;
-      }
-
+      .top-bar { top: max(8px, env(safe-area-inset-top)); gap: 6px; }
+      .btn-pill { height: 40px; font-size: 13px; }
       .btn-icon { width: 40px; }
 
       .offline-badge {
@@ -1215,36 +960,20 @@
         right: calc(max(12px, env(safe-area-inset-right)) + 52px);
       }
 
-      .map-fabs {
-        top: calc(max(8px, env(safe-area-inset-top)) + 46px);
-        gap: 5px;
-      }
-
-      .fab {
-        width: 40px;
-        height: 40px;
-        border-radius: 11px;
-        font-size: 8.5px;
-      }
-
+      .map-fabs { top: calc(max(8px, env(safe-area-inset-top)) + 46px); gap: 5px; }
+      .fab { width: 40px; height: 40px; border-radius: 11px; font-size: 8.5px; }
       .fab svg { width: 17px; height: 17px; }
 
       .layers-popover {
         top: calc(max(8px, env(safe-area-inset-top)) + 46px);
         right: calc(max(12px, env(safe-area-inset-right)) + 48px);
         max-height: calc(100dvh - 60px);
-        overflow-y: auto;
         padding: 10px;
         gap: 8px;
       }
 
       .layer-opt-btn { padding: 7px 10px; }
-
-      .draw-bar {
-        padding: 9px 11px;
-        gap: 7px;
-        max-width: 460px;
-      }
+      .draw-bar { padding: 9px 11px; gap: 7px; max-width: 460px; }
 
       .bottom-sheet {
         left: max(10px, env(safe-area-inset-left));
@@ -1259,10 +988,7 @@
         border-right: 1px solid var(--border);
       }
 
-      .bottom-sheet.minimized {
-        transform: translateY(calc(100% - 48px - env(safe-area-inset-bottom)));
-      }
-
+      .bottom-sheet.minimized { transform: translateY(calc(100% - 48px - env(safe-area-inset-bottom))); }
       .sheet-handle-area { padding: 6px 12px 6px; }
       .sheet-pill { margin-bottom: 5px; }
       .sheet-body { padding: 2px 12px 8px; }
@@ -1274,14 +1000,8 @@
       .sheet-actions { margin-top: 4px; }
       .btn-secondary { height: 34px; font-size: 11px; }
 
-      .modal-card {
-        max-height: 92dvh;
-        padding: 14px 16px max(12px, env(safe-area-inset-bottom));
-      }
-
-      .toast {
-        top: calc(max(8px, env(safe-area-inset-top)) + 48px);
-      }
+      .modal-card { max-height: 92dvh; padding: 14px 16px max(12px, env(safe-area-inset-bottom)); }
+      .toast { top: calc(max(8px, env(safe-area-inset-top)) + 48px); }
     }
   </style>
 </head>
@@ -1313,12 +1033,12 @@
 
   <!-- Botones flotantes derechos -->
   <div class="map-fabs">
-    <button class="fab" id="btnLayerToggle" title="Elegir mapa y visibilidad de ruta">
+    <button class="fab" id="btnLayerToggle" title="Elegir mapa, senderos OSM y visibilidad">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
       <span id="layerLabel">TOPO</span>
     </button>
 
-    <button class="fab" id="btnDraw" title="Dibujar polilínea para medir distancia y altimetría">
+    <button class="fab" id="btnDraw" title="Dibujar polilínea o trazar con imán en senderos OSM">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
       <span>TRAZAR</span>
     </button>
@@ -1339,14 +1059,17 @@
     </button>
   </div>
 
-  <!-- Barra flotante de Dibujo de Polilínea -->
+  <!-- Barra flotante de Dibujo de Polilínea + Imán OSM -->
   <div class="draw-bar hidden" id="drawBar">
     <div class="draw-bar-top">
       <div>
         <div class="draw-stats" id="drawStatsText">0 puntos · 0.00 km</div>
-        <div class="draw-hint">Toca el mapa para agregar puntos (arrástralos para ajustar)</div>
+        <div class="draw-hint" id="drawHintText">Toca el mapa para agregar puntos (arrástralos para ajustar)</div>
       </div>
-      <button class="btn-draw-gps hidden" id="btnDrawGpsPt" title="Agregar mi posición GPS como punto">+GPS</button>
+      <div class="draw-top-btns">
+        <button class="btn-draw-snap" id="btnDrawSnap" title="Alternar imán a senderos OSM">✏ Libre</button>
+        <button class="btn-draw-gps hidden" id="btnDrawGpsPt" title="Agregar mi posición GPS">+GPS</button>
+      </div>
     </div>
     <div class="draw-bar-actions">
       <button class="btn-draw-sec" id="btnDrawCancel">Cancelar</button>
@@ -1355,10 +1078,10 @@
     </div>
   </div>
 
-  <!-- Panel flotante: Selección directa de Mapa + Visibilidad de Ruta -->
-  <div class="layers-popover" id="layersPopover" role="dialog" aria-label="Mapa base y visibilidad de ruta">
+  <!-- Panel flotante: Selección directa de Mapa + Senderos OSM + Visibilidad -->
+  <div class="layers-popover" id="layersPopover" role="dialog" aria-label="Mapa base y senderos OSM">
     <div class="pop-head">
-      <span class="pop-title">Mapa y visibilidad</span>
+      <span class="pop-title">Mapa y capas</span>
       <button class="pop-close" id="btnCloseLayersPop" aria-label="Cerrar">&times;</button>
     </div>
 
@@ -1395,6 +1118,19 @@
 
     <div>
       <div class="pop-section-label">
+        <span>Senderos OSM (vector)</span>
+        <strong id="popOsmCount" style="color:var(--osm-purple);">0</strong>
+      </div>
+      <div class="osm-pop-row">
+        <button class="osm-pop-btn" id="btnToggleOsmLayer">Ocultos</button>
+        <button class="osm-pop-btn" id="btnDownloadOsmView">⬇ Zona visible</button>
+      </div>
+    </div>
+
+    <div class="pop-divider"></div>
+
+    <div>
+      <div class="pop-section-label">
         <span>Visibilidad de ruta</span>
         <strong id="popVisPct" style="color:var(--text);">100%</strong>
       </div>
@@ -1420,7 +1156,7 @@
     <div class="sheet-body">
       <!-- Estado sin ruta -->
       <div class="empty-state" id="emptyState">
-        <p>Carga un archivo <strong>.gpx</strong> o dibuja tu propia ruta sobre el mapa para ver distancia, perfil altimétrico y tiempo estimado sin señal.</p>
+        <p>Carga un archivo <strong>.gpx</strong>, toca un <strong>sendero OSM</strong> o dibuja tu propia ruta sobre el mapa para ver distancia, altimetría y tiempo estimado sin señal.</p>
         <div class="empty-actions">
           <button class="big-cta" id="btnLoadGpxMain">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
@@ -1428,7 +1164,7 @@
           </button>
           <button class="big-cta-outline" id="btnDrawEmpty">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-            Dibujar polilínea en el mapa
+            Trazar ruta en el mapa
           </button>
         </div>
       </div>
@@ -1527,7 +1263,7 @@
     </div>
   </div>
 
-  <!-- Modal: Descarga de Mapa Offline (Topo / Satélite / OSM + DEM) -->
+  <!-- Modal: Descarga de Mapa Offline (Topo / Satélite / OSM + DEM + Senderos OSM) -->
   <div class="modal-backdrop" id="offlineModal">
     <div class="modal-card">
       <div class="modal-header">
@@ -1546,18 +1282,25 @@
         <button class="seg-btn active" data-dl-zoom="15">z11–15 (Detalle)</button>
       </div>
 
-      <label class="dem-check-row">
-        <input type="checkbox" id="chkIncludeDem" checked />
-        <span>Incluir altimetría offline (DEM z12) para dibujar trazos sin señal</span>
-      </label>
+      <div class="check-stack">
+        <label class="dem-check-row">
+          <input type="checkbox" id="chkIncludeDem" checked />
+          <span>Incluir altimetría offline (DEM z12)</span>
+        </label>
+        <label class="dem-check-row">
+          <input type="checkbox" id="chkIncludeOsm" checked />
+          <span>Incluir senderos OSM (vectorial para imán y selección offline)</span>
+        </label>
+      </div>
 
       <div class="info-box">
         <div class="info-row"><span>Ruta seleccionada:</span><strong id="offRouteName">Ninguna</strong></div>
         <div class="info-row"><span>Cuadrantes estimados:</span><strong id="offTileEstimate">--</strong></div>
         <div class="info-row"><span>Peso estimado descarga:</span><strong id="offSizeEstimate">--</strong></div>
         <hr style="border:none;border-top:1px solid var(--border);margin:8px 0;" />
-        <div class="info-row"><span>Caché total en el teléfono:</span><strong id="offCacheCurrent">Calculando...</strong></div>
+        <div class="info-row"><span>Caché de mapas:</span><strong id="offCacheCurrent">Calculando...</strong></div>
         <div class="info-sub" id="offCacheBreakdown"></div>
+        <div class="info-row"><span>Senderos OSM guardados:</span><strong id="offOsmCurrent">0 tramos</strong></div>
         <div class="info-row"><span>Almacenamiento protegido:</span><strong id="offPersistStatus">Verificando...</strong></div>
         <div class="info-row"><span>Cuota del navegador:</span><strong id="offQuotaInfo">--</strong></div>
       </div>
@@ -1571,7 +1314,11 @@
 
       <button class="big-cta" id="btnStartDownload">Descargar cuadrantes de la ruta</button>
       <button class="btn-secondary hidden" id="btnCancelDownload" style="height:44px;">Cancelar descarga</button>
-      <button class="btn-danger-outline" id="btnClearTiles">Borrar caché de mapas offline</button>
+
+      <div class="danger-row">
+        <button class="btn-danger-outline" id="btnClearTiles">Borrar mapas/DEM</button>
+        <button class="btn-danger-outline" id="btnClearOsm">Borrar senderos OSM</button>
+      </div>
     </div>
   </div>
 
@@ -1616,10 +1363,10 @@
     ensurePersistentStorage(true);
 
     /* =========================================================================
-       2. INDEXEDDB (RUTAS GPX + TILES OFFLINE + DEM TERRARIUM)
+       2. INDEXEDDB v2 (RUTAS GPX + TILES/DEM + SENDEROS VECTORIALES OSM)
        ========================================================================= */
     const DB_NAME = 'TopoGPX_DB';
-    const DB_VERSION = 1;
+    const DB_VERSION = 2;
 
     function openDB() {
       return new Promise((resolve, reject) => {
@@ -1631,6 +1378,9 @@
           }
           if (!db.objectStoreNames.contains('tiles')) {
             db.createObjectStore('tiles', { keyPath: 'key' });
+          }
+          if (!db.objectStoreNames.contains('osm_trails')) {
+            db.createObjectStore('osm_trails', { keyPath: 'id' });
           }
         };
         req.onsuccess = () => resolve(req.result);
@@ -1655,6 +1405,19 @@
       return new Promise((resolve, reject) => {
         const tx = db.transaction(store, 'readwrite');
         tx.objectStore(store).put(value);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    async function idbPutBatch(store, values) {
+      const db = await dbPromise;
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(store, 'readwrite');
+        const os = tx.objectStore(store);
+        for (let i = 0; i < values.length; i++) {
+          os.put(values[i]);
+        }
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
       });
@@ -1721,6 +1484,11 @@
        ========================================================================= */
     const DEM_ZOOM = 12;
     const DEM_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+    const OVERPASS_ENDPOINTS = [
+      'https://overpass-api.de/api/interpreter',
+      'https://overpass.kumi.systems/api/interpreter',
+      'https://maps.mail.ru/osm/tools/overpass/api/interpreter'
+    ];
 
     const TILE_LAYERS_CONFIG = {
       topo: {
@@ -1771,14 +1539,8 @@
         idbGet('tiles', key).then((record) => {
           if (record && record.blob) {
             const objUrl = URL.createObjectURL(record.blob);
-            tile.onload = () => {
-              URL.revokeObjectURL(objUrl);
-              done(null, tile);
-            };
-            tile.onerror = () => {
-              URL.revokeObjectURL(objUrl);
-              done(null, tile);
-            };
+            tile.onload = () => { URL.revokeObjectURL(objUrl); done(null, tile); };
+            tile.onerror = () => { URL.revokeObjectURL(objUrl); done(null, tile); };
             tile.src = objUrl;
           } else {
             tile.onload = () => done(null, tile);
@@ -1829,6 +1591,9 @@
     leafletLayers[activeLayerId].addTo(map);
     document.getElementById('layerLabel').textContent = TILE_LAYERS_CONFIG[activeLayerId].label;
 
+    // Renderer Canvas con tolerancia táctil de 12px para tocar senderos con el dedo
+    const osmCanvasRenderer = L.canvas({ padding: 0.5, tolerance: 12 });
+    const osmLayerGroup = L.layerGroup();
     const routeGroup = L.layerGroup().addTo(map);
     const segmentGroup = L.layerGroup().addTo(map);
     const drawGroup = L.layerGroup().addTo(map);
@@ -1865,8 +1630,17 @@
     let segmentLine = null;
     let sheetMinimized = false;
 
+    // Estado de senderos vectoriales OSM y grafo de ruteo offline
+    let osmTrails = [];
+    let osmTrailsById = new Map();
+    let osmGraph = new Map(); // nodeId -> { id, lat, lon, edges: [{ to, dist }] }
+    let osmGraphNodesList = [];
+    let osmVisible = localStorage.getItem('topogpx_osm_visible') === '1';
+
+    // Estado de dibujo de polilínea con imán offline
     let isDrawing = false;
-    let drawVertices = [];
+    let drawSnapMode = true;
+    let drawNodes = []; // [{ lat, lon, snappedNodeId, modeToHere, legCoords }]
     let drawPreviewLine = null;
     let drawMarkers = [];
 
@@ -1891,10 +1665,7 @@
     function getMapFitPadding() {
       if (isCompactLandscape()) {
         const panelW = sheetMinimized ? 24 : Math.min(window.innerWidth * 0.46, 400) + 24;
-        return {
-          paddingTopLeft: [panelW, 56],
-          paddingBottomRight: [66, 20]
-        };
+        return { paddingTopLeft: [panelW, 56], paddingBottomRight: [66, 20] };
       }
       return {
         paddingTopLeft: [24, 70],
@@ -1915,12 +1686,14 @@
     window.addEventListener('orientationchange', handleViewportChange);
 
     /* =========================================================================
-       4.2 CONTROL DIRECTO DE CAPA BASE Y VISIBILIDAD DE RUTA
+       4.2 CONTROL DIRECTO DE CAPA BASE, SENDEROS OSM Y VISIBILIDAD DE RUTA
        ========================================================================= */
     const layersPopover = document.getElementById('layersPopover');
     const btnLayerToggle = document.getElementById('btnLayerToggle');
     const btnRouteVis = document.getElementById('btnRouteVis');
     const routeOpacitySlider = document.getElementById('routeOpacitySlider');
+    const btnToggleOsmLayer = document.getElementById('btnToggleOsmLayer');
+    const btnDownloadOsmView = document.getElementById('btnDownloadOsmView');
 
     const EYE_OPEN_SVG =
       '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>';
@@ -2008,9 +1781,7 @@
     });
 
     document.querySelectorAll('[data-vis-preset]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        applyRouteVisibility(parseInt(btn.dataset.visPreset, 10));
-      });
+      btn.addEventListener('click', () => applyRouteVisibility(parseInt(btn.dataset.visPreset, 10)));
     });
 
     routeOpacitySlider.addEventListener('input', () => {
@@ -2043,40 +1814,526 @@
     applyRouteVisibility(routeOpacityPct, false);
 
     /* =========================================================================
-       4.3 MODO DIBUJO DE POLILÍNEA + ALTIMETRÍA DEM (ONLINE Y OFFLINE)
+       4.3 SENDEROS VECTORIALES OSM (OVERPASS + INDEXEDDB + GRAFO DIJKSTRA)
+       ========================================================================= */
+    const HIGHWAY_LABELS = {
+      path: 'Sendero',
+      footway: 'Senda peatonal',
+      track: 'Huella / Camino rural',
+      bridleway: 'Sendero ecuestre',
+      steps: 'Escaleras'
+    };
+
+    function updateOsmControlsUI() {
+      const count = osmTrails.length;
+      document.getElementById('popOsmCount').textContent = count > 0 ? `${count} tramos` : 'Sin datos';
+      btnToggleOsmLayer.classList.toggle('active', osmVisible && count > 0);
+      btnToggleOsmLayer.textContent = osmVisible ? 'Visibles' : 'Ocultos';
+      btnToggleOsmLayer.disabled = count === 0;
+    }
+
+    function buildOsmGraph() {
+      osmGraph = new Map();
+      osmTrailsById = new Map();
+
+      for (let i = 0; i < osmTrails.length; i++) {
+        const w = osmTrails[i];
+        osmTrailsById.set(w.id, w);
+        const coords = w.coords;
+        const nids = w.nodeIds;
+        if (!coords || !nids || coords.length < 2) continue;
+
+        for (let j = 0; j < nids.length; j++) {
+          const nid = nids[j];
+          if (!osmGraph.has(nid)) {
+            osmGraph.set(nid, { id: nid, lat: coords[j][0], lon: coords[j][1], edges: [] });
+          }
+          if (j > 0) {
+            const prevId = nids[j - 1];
+            const d = haversineKm(coords[j - 1][0], coords[j - 1][1], coords[j][0], coords[j][1]);
+            osmGraph.get(prevId).edges.push({ to: nid, dist: d });
+            osmGraph.get(nid).edges.push({ to: prevId, dist: d });
+          }
+        }
+      }
+
+      osmGraphNodesList = Array.from(osmGraph.values());
+    }
+
+    function findNearestGraphNode(lat, lon, maxMeters = 250) {
+      if (osmGraphNodesList.length === 0) return null;
+      const cosLat = Math.cos((lat * Math.PI) / 180);
+      let bestNode = null;
+      let bestSq = Infinity;
+
+      for (let i = 0; i < osmGraphNodesList.length; i++) {
+        const n = osmGraphNodesList[i];
+        const dLat = n.lat - lat;
+        const dLon = (n.lon - lon) * cosLat;
+        const sq = dLat * dLat + dLon * dLon;
+        if (sq < bestSq) {
+          bestSq = sq;
+          bestNode = n;
+        }
+      }
+
+      if (!bestNode) return null;
+      const distM = haversineKm(lat, lon, bestNode.lat, bestNode.lon) * 1000;
+      return distM <= maxMeters ? bestNode : null;
+    }
+
+    // MinHeap binario ligero para Dijkstra rápido en celular
+    class MinHeap {
+      constructor() { this.a = []; }
+      push(item) {
+        const a = this.a;
+        a.push(item);
+        let i = a.length - 1;
+        while (i > 0) {
+          const p = (i - 1) >> 1;
+          if (a[p].d <= a[i].d) break;
+          [a[p], a[i]] = [a[i], a[p]];
+          i = p;
+        }
+      }
+      pop() {
+        const a = this.a;
+        if (a.length === 0) return null;
+        const top = a[0];
+        const last = a.pop();
+        if (a.length > 0) {
+          a[0] = last;
+          let i = 0;
+          const n = a.length;
+          while (true) {
+            let l = (i << 1) + 1;
+            let r = l + 1;
+            let s = i;
+            if (l < n && a[l].d < a[s].d) s = l;
+            if (r < n && a[r].d < a[s].d) s = r;
+            if (s === i) break;
+            [a[i], a[s]] = [a[s], a[i]];
+            i = s;
+          }
+        }
+        return top;
+      }
+      get size() { return this.a.length; }
+    }
+
+    function dijkstraTrailPath(startId, endId) {
+      if (startId === endId) {
+        const n = osmGraph.get(startId);
+        return n ? [[n.lat, n.lon]] : null;
+      }
+      if (!osmGraph.has(startId) || !osmGraph.has(endId)) return null;
+
+      const dist = new Map([[startId, 0]]);
+      const prev = new Map();
+      const heap = new MinHeap();
+      heap.push({ id: startId, d: 0 });
+
+      while (heap.size > 0) {
+        const cur = heap.pop();
+        if (cur.d > dist.get(cur.id)) continue;
+        if (cur.id === endId) break;
+
+        const node = osmGraph.get(cur.id);
+        for (let i = 0; i < node.edges.length; i++) {
+          const e = node.edges[i];
+          const nd = cur.d + e.dist;
+          if (nd < (dist.get(e.to) ?? Infinity)) {
+            dist.set(e.to, nd);
+            prev.set(e.to, cur.id);
+            heap.push({ id: e.to, d: nd });
+          }
+        }
+      }
+
+      if (!prev.has(endId)) return null;
+
+      const path = [];
+      let curId = endId;
+      while (curId !== undefined) {
+        const n = osmGraph.get(curId);
+        path.push([n.lat, n.lon]);
+        curId = prev.get(curId);
+      }
+      path.reverse();
+      return path;
+    }
+
+    function stitchTrailWays(clickedWay) {
+      const targetKey = clickedWay.relName || clickedWay.name;
+      if (!targetKey) {
+        return {
+          title: HIGHWAY_LABELS[clickedWay.highway] || 'Sendero OSM',
+          coords: clickedWay.coords.slice()
+        };
+      }
+
+      const candidates = osmTrails.filter((w) => {
+        if (w.id === clickedWay.id) return false;
+        return clickedWay.relName ? w.relName === clickedWay.relName : w.name === clickedWay.name;
+      });
+
+      let chainCoords = clickedWay.coords.slice();
+      let chainNids = clickedWay.nodeIds.slice();
+      const used = new Set([clickedWay.id]);
+
+      let extended = true;
+      let guard = 0;
+      while (extended && guard++ < 200) {
+        extended = false;
+        const firstN = chainNids[0];
+        const lastN = chainNids[chainNids.length - 1];
+
+        for (let i = 0; i < candidates.length; i++) {
+          const w = candidates[i];
+          if (used.has(w.id)) continue;
+          const wFirst = w.nodeIds[0];
+          const wLast = w.nodeIds[w.nodeIds.length - 1];
+
+          if (wFirst === lastN) {
+            chainCoords.push(...w.coords.slice(1));
+            chainNids.push(...w.nodeIds.slice(1));
+            used.add(w.id);
+            extended = true;
+            break;
+          } else if (wLast === lastN) {
+            chainCoords.push(...w.coords.slice(0, -1).reverse());
+            chainNids.push(...w.nodeIds.slice(0, -1).reverse());
+            used.add(w.id);
+            extended = true;
+            break;
+          } else if (wLast === firstN) {
+            chainCoords = [...w.coords.slice(0, -1), ...chainCoords];
+            chainNids = [...w.nodeIds.slice(0, -1), ...chainNids];
+            used.add(w.id);
+            extended = true;
+            break;
+          } else if (wFirst === firstN) {
+            chainCoords = [...w.coords.slice(1).reverse(), ...chainCoords];
+            chainNids = [...w.nodeIds.slice(1).reverse(), ...chainNids];
+            used.add(w.id);
+            extended = true;
+            break;
+          }
+        }
+      }
+
+      return { title: targetKey, coords: chainCoords };
+    }
+
+    function coordsLengthKm(coords) {
+      let d = 0;
+      for (let i = 1; i < coords.length; i++) {
+        d += haversineKm(coords[i - 1][0], coords[i - 1][1], coords[i][0], coords[i][1]);
+      }
+      return d;
+    }
+
+    window.analyzeOsmTrailById = async function (trailId) {
+      const way = osmTrailsById.get(trailId);
+      if (!way) return;
+      map.closePopup();
+      showToast('Calculando perfil altimétrico del sendero...');
+
+      try {
+        const stitched = stitchTrailWays(way);
+        const verts = stitched.coords.map((c) => ({ lat: c[0], lon: c[1] }));
+        const points = densifyVertices(verts);
+        const hasEle = await sampleElevationsForPoints(points);
+        const full = computeSegmentMetrics(points, 0, points.length - 1);
+
+        const route = {
+          id: 'osm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          name: stitched.title,
+          createdAt: Date.now(),
+          isOsm: true,
+          reversed: false,
+          hasEle,
+          points,
+          waypoints: [],
+          totalDist: full.dist,
+          totalGain: full.gain
+        };
+
+        await ensurePersistentStorage(true);
+        await idbPut('routes', route);
+        autoGpsA = false;
+        updateGpsLockBtn();
+        loadRouteToView(route, { forceVisible: true });
+
+        showToast(
+          hasEle
+            ? `${stitched.title}: ${route.totalDist.toFixed(2)} km · +${route.totalGain} m`
+            : `${stitched.title}: ${route.totalDist.toFixed(2)} km (sin DEM offline)`
+        );
+      } catch (err) {
+        console.error(err);
+        showToast('No se pudo analizar el sendero');
+      }
+    };
+
+    window.startSnapDrawAt = function (lat, lon) {
+      map.closePopup();
+      startDrawMode(true);
+      addDrawPoint({ lat, lng: lon });
+    };
+
+    function renderOsmTrailsLayer() {
+      osmLayerGroup.clearLayers();
+
+      if (!osmVisible || osmTrails.length === 0) {
+        if (map.hasLayer(osmLayerGroup)) map.removeLayer(osmLayerGroup);
+        updateOsmControlsUI();
+        return;
+      }
+
+      for (let i = 0; i < osmTrails.length; i++) {
+        const w = osmTrails[i];
+        const isHikingRel = Boolean(w.relName);
+        const line = L.polyline(w.coords, {
+          renderer: osmCanvasRenderer,
+          color: isHikingRel ? '#9333ea' : '#a855f7',
+          weight: isHikingRel ? 3.5 : 2.6,
+          opacity: isHikingRel ? 0.88 : 0.72,
+          dashArray: isHikingRel ? null : '5, 5'
+        });
+
+        line.on('click', (e) => {
+          L.DomEvent.stopPropagation(e);
+          closeLayersPopover();
+          if (isDrawing) {
+            addDrawPoint(e.latlng);
+            return;
+          }
+
+          const stitched = stitchTrailWays(w);
+          const km = coordsLengthKm(stitched.coords);
+          const typeTxt = HIGHWAY_LABELS[w.highway] || w.highway;
+          const sacTxt = w.sacScale ? ` · ${w.sacScale}` : '';
+
+          const html = `
+            <strong>${escapeHtml(stitched.title)}</strong>
+            <div style="font-size:11px;color:#64748b;">${escapeHtml(typeTxt)}${escapeHtml(sacTxt)} · ~${km.toFixed(2)} km</div>
+            <div class="popup-ab-row">
+              <button class="popup-ab-btn" style="background:#9333ea;" onclick="window.analyzeOsmTrailById('${w.id}')">Analizar sendero</button>
+              <button class="popup-ab-btn" style="background:#f97316;" onclick="window.startSnapDrawAt(${e.latlng.lat.toFixed(6)}, ${e.latlng.lng.toFixed(6)})">Trazar aquí</button>
+            </div>
+          `;
+
+          L.popup({ closeButton: true, offset: [0, -4] })
+            .setLatLng(e.latlng)
+            .setContent(html)
+            .openOn(map);
+        });
+
+        line.addTo(osmLayerGroup);
+      }
+
+      if (!map.hasLayer(osmLayerGroup)) osmLayerGroup.addTo(map);
+      updateOsmControlsUI();
+    }
+
+    function setOsmVisible(visible) {
+      osmVisible = visible;
+      localStorage.setItem('topogpx_osm_visible', visible ? '1' : '0');
+      renderOsmTrailsLayer();
+    }
+
+    async function loadOsmTrailsFromIDB() {
+      osmTrails = await idbGetAll('osm_trails');
+      buildOsmGraph();
+      renderOsmTrailsLayer();
+    }
+
+    function parseOverpassResponse(json) {
+      const elements = json.elements || [];
+      const nodeMap = new Map();
+      const wayRelName = new Map();
+
+      for (let i = 0; i < elements.length; i++) {
+        const el = elements[i];
+        if (el.type === 'node') {
+          nodeMap.set(el.id, [el.lat, el.lon]);
+        } else if (el.type === 'relation' && el.members) {
+          const rName = (el.tags && (el.tags.name || el.tags.ref)) || '';
+          if (rName) {
+            for (let m = 0; m < el.members.length; m++) {
+              const mem = el.members[m];
+              if (mem.type === 'way' && !wayRelName.has(mem.ref)) {
+                wayRelName.set(mem.ref, rName);
+              }
+            }
+          }
+        }
+      }
+
+      const ways = [];
+      for (let i = 0; i < elements.length; i++) {
+        const el = elements[i];
+        if (el.type !== 'way' || !el.nodes || el.nodes.length < 2) continue;
+
+        const coords = [];
+        const nodeIds = [];
+        let minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
+
+        for (let j = 0; j < el.nodes.length; j++) {
+          const nid = el.nodes[j];
+          const c = nodeMap.get(nid);
+          if (!c) continue;
+          coords.push(c);
+          nodeIds.push(nid);
+          if (c[0] < minLat) minLat = c[0];
+          if (c[0] > maxLat) maxLat = c[0];
+          if (c[1] < minLon) minLon = c[1];
+          if (c[1] > maxLon) maxLon = c[1];
+        }
+
+        if (coords.length < 2) continue;
+
+        ways.push({
+          id: 'w_' + el.id,
+          osmId: el.id,
+          name: (el.tags && el.tags.name) || '',
+          relName: wayRelName.get(el.id) || '',
+          highway: (el.tags && el.tags.highway) || 'path',
+          sacScale: (el.tags && el.tags.sac_scale) || '',
+          coords,
+          nodeIds,
+          bbox: [minLat, minLon, maxLat, maxLon]
+        });
+      }
+      return ways;
+    }
+
+    async function fetchOsmTrailsForBbox(south, west, north, east, signal) {
+      const query = `[out:json][timeout:25];
+way["highway"~"^(path|footway|track|bridleway|steps)$"](${south.toFixed(5)},${west.toFixed(5)},${north.toFixed(5)},${east.toFixed(5)})->.trails;
+rel(bw.trails)["route"~"^(hiking|foot)$"]->.rels;
+(.trails; .rels;);
+out body;
+.trails >;
+out skel qt;`;
+
+      let lastErr = null;
+      for (let i = 0; i < OVERPASS_ENDPOINTS.length; i++) {
+        try {
+          const res = await fetch(OVERPASS_ENDPOINTS[i], {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+            body: 'data=' + encodeURIComponent(query),
+            signal
+          });
+          if (!res.ok) throw new Error('Overpass HTTP ' + res.status);
+          const json = await res.json();
+          const ways = parseOverpassResponse(json);
+          if (ways.length > 0) {
+            await idbPutBatch('osm_trails', ways);
+          }
+          await loadOsmTrailsFromIDB();
+          return ways.length;
+        } catch (err) {
+          if (signal && signal.aborted) throw err;
+          lastErr = err;
+        }
+      }
+      throw lastErr || new Error('No se pudo conectar a Overpass API');
+    }
+
+    btnToggleOsmLayer.addEventListener('click', () => {
+      if (osmTrails.length === 0) return;
+      setOsmVisible(!osmVisible);
+      showToast(osmVisible ? 'Senderos OSM visibles' : 'Senderos OSM ocultos');
+    });
+
+    btnDownloadOsmView.addEventListener('click', async () => {
+      if (!navigator.onLine) {
+        showToast('Necesitas conexión para descargar senderos OSM.');
+        return;
+      }
+
+      const b = map.getBounds();
+      const dLat = b.getNorth() - b.getSouth();
+      const dLon = b.getEast() - b.getWest();
+      if (dLat > 0.7 || dLon > 0.7) {
+        showToast('Acerca más el mapa para descargar los senderos de esta zona.');
+        return;
+      }
+
+      btnDownloadOsmView.disabled = true;
+      btnDownloadOsmView.textContent = 'Descargando...';
+      try {
+        await ensurePersistentStorage(true);
+        const count = await fetchOsmTrailsForBbox(
+          b.getSouth(), b.getWest(), b.getNorth(), b.getEast()
+        );
+        setOsmVisible(true);
+        showToast(count > 0 ? `${count} senderos OSM guardados offline` : 'No hay senderos OSM en esta vista');
+      } catch (err) {
+        console.error(err);
+        showToast('Error al descargar senderos (intenta en unos segundos)');
+      } finally {
+        btnDownloadOsmView.disabled = false;
+        btnDownloadOsmView.textContent = '⬇ Zona visible';
+      }
+    });
+
+    /* =========================================================================
+       4.4 MODO DIBUJO DE POLILÍNEA CON IMÁN OSM OFFLINE + ALTIMETRÍA DEM
        ========================================================================= */
     const btnDraw = document.getElementById('btnDraw');
     const drawBar = document.getElementById('drawBar');
     const drawStatsText = document.getElementById('drawStatsText');
+    const drawHintText = document.getElementById('drawHintText');
+    const btnDrawSnap = document.getElementById('btnDrawSnap');
     const btnDrawGpsPt = document.getElementById('btnDrawGpsPt');
     const btnDrawUndo = document.getElementById('btnDrawUndo');
     const btnDrawFinish = document.getElementById('btnDrawFinish');
 
-    function updateDrawUI() {
-      let distKm = 0;
-      for (let i = 1; i < drawVertices.length; i++) {
-        distKm += haversineKm(
-          drawVertices[i - 1].lat,
-          drawVertices[i - 1].lon,
-          drawVertices[i].lat,
-          drawVertices[i].lon
-        );
+    function getDrawPolylineCoords() {
+      if (drawNodes.length === 0) return [];
+      const out = [[drawNodes[0].lat, drawNodes[0].lon]];
+      for (let i = 1; i < drawNodes.length; i++) {
+        const leg = drawNodes[i].legCoords;
+        if (leg && leg.length > 1) {
+          out.push(...leg.slice(1));
+        } else {
+          out.push([drawNodes[i].lat, drawNodes[i].lon]);
+        }
       }
+      return out;
+    }
 
-      const n = drawVertices.length;
+    function updateSnapButtonUI() {
+      const hasOsm = osmGraphNodesList.length > 0;
+      const active = drawSnapMode && hasOsm;
+      btnDrawSnap.classList.toggle('on', active);
+      btnDrawSnap.textContent = active ? '🧲 Imán OSM' : '✏ Libre';
+      drawHintText.textContent = active
+        ? 'Toca puntos sobre los senderos violeta para seguir la huella offline'
+        : 'Toca el mapa para trazar tramos rectos (arrastra puntos para ajustar)';
+    }
+
+    function updateDrawUI() {
+      const coords = getDrawPolylineCoords();
+      const distKm = coordsLengthKm(coords);
+      const n = drawNodes.length;
       drawStatsText.textContent = `${n} ${n === 1 ? 'punto' : 'puntos'} · ${distKm.toFixed(2)} km`;
       btnDrawUndo.disabled = n === 0;
       btnDrawFinish.disabled = n < 2;
       btnDrawGpsPt.classList.toggle('hidden', !gpsLastPos);
+      updateSnapButtonUI();
     }
 
     function redrawPolylinePreview() {
-      const latLngs = drawVertices.map((v) => [v.lat, v.lon]);
+      const latLngs = getDrawPolylineCoords();
       if (!drawPreviewLine) {
         drawPreviewLine = L.polyline(latLngs, {
           color: '#f97316',
-          weight: 4.5,
-          dashArray: '8, 6',
+          weight: 5,
           opacity: 0.95
         }).addTo(drawGroup);
       } else {
@@ -2085,37 +2342,109 @@
       updateDrawUI();
     }
 
-    function addDrawPoint(latlng) {
-      const idx = drawVertices.length;
-      drawVertices.push({ lat: latlng.lat, lon: latlng.lng });
+    function computeLegBetween(nodeA, nodeB, mode) {
+      if (mode === 'snap' && nodeA.snappedNodeId !== null && nodeB.snappedNodeId !== null) {
+        const path = dijkstraTrailPath(nodeA.snappedNodeId, nodeB.snappedNodeId);
+        if (path && path.length > 1) return { coords: path, routed: true };
+        return { coords: [[nodeA.lat, nodeA.lon], [nodeB.lat, nodeB.lon]], routed: false };
+      }
+      return { coords: [[nodeA.lat, nodeA.lon], [nodeB.lat, nodeB.lon]], routed: false };
+    }
 
-      const m = L.marker([latlng.lat, latlng.lng], {
-        icon: makePinIcon(String(idx + 1), 'pin-draw', 24),
+    function addDrawPoint(latlng) {
+      const useSnap = drawSnapMode && osmGraphNodesList.length > 0;
+      let lat = latlng.lat;
+      let lon = latlng.lng;
+      let snappedNodeId = null;
+
+      if (useSnap) {
+        const nearest = findNearestGraphNode(lat, lon, 250);
+        if (nearest) {
+          lat = nearest.lat;
+          lon = nearest.lon;
+          snappedNodeId = nearest.id;
+        } else {
+          showToast('Sin sendero OSM a <250 m: punto libre');
+        }
+      }
+
+      const modeToHere = useSnap && snappedNodeId !== null ? 'snap' : 'free';
+      let legCoords = [];
+
+      if (drawNodes.length > 0) {
+        const prev = drawNodes[drawNodes.length - 1];
+        const res = computeLegBetween(prev, { lat, lon, snappedNodeId }, modeToHere);
+        legCoords = res.coords;
+        if (modeToHere === 'snap' && prev.snappedNodeId !== null && !res.routed) {
+          showToast('Senderos sin conexión en OSM: unido en línea recta');
+        }
+      }
+
+      const idx = drawNodes.length;
+      drawNodes.push({ lat, lon, snappedNodeId, modeToHere, legCoords });
+
+      const pinCls = snappedNodeId !== null ? 'pin-draw-snap' : 'pin-draw';
+      const m = L.marker([lat, lon], {
+        icon: makePinIcon(String(idx + 1), pinCls, 24),
         draggable: true,
         zIndexOffset: 700
       }).addTo(drawGroup);
 
-      m.on('drag', () => {
+      m.on('dragend', () => {
         const pos = m.getLatLng();
-        const currentIdx = drawMarkers.indexOf(m);
-        if (currentIdx !== -1) {
-          drawVertices[currentIdx] = { lat: pos.lat, lon: pos.lng };
-          redrawPolylinePreview();
+        const curIdx = drawMarkers.indexOf(m);
+        if (curIdx === -1) return;
+
+        let nLat = pos.lat;
+        let nLon = pos.lng;
+        let nSnapped = null;
+        if (drawSnapMode && osmGraphNodesList.length > 0) {
+          const near = findNearestGraphNode(nLat, nLon, 250);
+          if (near) {
+            nLat = near.lat;
+            nLon = near.lon;
+            nSnapped = near.id;
+            m.setLatLng([nLat, nLon]);
+          }
         }
+
+        drawNodes[curIdx].lat = nLat;
+        drawNodes[curIdx].lon = nLon;
+        drawNodes[curIdx].snappedNodeId = nSnapped;
+        m.setIcon(makePinIcon(String(curIdx + 1), nSnapped !== null ? 'pin-draw-snap' : 'pin-draw', 24));
+
+        if (curIdx > 0) {
+          const modePrev = nSnapped !== null && drawNodes[curIdx - 1].snappedNodeId !== null && drawSnapMode ? 'snap' : 'free';
+          drawNodes[curIdx].modeToHere = modePrev;
+          drawNodes[curIdx].legCoords = computeLegBetween(drawNodes[curIdx - 1], drawNodes[curIdx], modePrev).coords;
+        }
+        if (curIdx < drawNodes.length - 1) {
+          const nextNode = drawNodes[curIdx + 1];
+          const modeNext = nSnapped !== null && nextNode.snappedNodeId !== null && drawSnapMode ? 'snap' : 'free';
+          nextNode.modeToHere = modeNext;
+          nextNode.legCoords = computeLegBetween(drawNodes[curIdx], nextNode, modeNext).coords;
+        }
+
+        redrawPolylinePreview();
       });
 
       drawMarkers.push(m);
       redrawPolylinePreview();
     }
 
-    function startDrawMode() {
+    function startDrawMode(preferSnap = true) {
       isDrawing = true;
-      drawVertices = [];
+      drawNodes = [];
       drawMarkers = [];
       drawPreviewLine = null;
       drawGroup.clearLayers();
       closeLayersPopover();
       map.closePopup();
+
+      drawSnapMode = preferSnap && osmGraphNodesList.length > 0;
+      if (drawSnapMode && !osmVisible) {
+        setOsmVisible(true);
+      }
 
       btnDraw.classList.add('draw-active');
       bottomSheet.classList.add('hidden');
@@ -2123,12 +2452,13 @@
       document.getElementById('map').style.cursor = 'crosshair';
       btnDrawFinish.textContent = '✓ Ver altimetría';
       updateDrawUI();
-      showToast('Toca el mapa para trazar puntos');
+
+      showToast(drawSnapMode ? 'Modo Imán OSM activo' : 'Toca el mapa para trazar puntos');
     }
 
     function exitDrawMode() {
       isDrawing = false;
-      drawVertices = [];
+      drawNodes = [];
       drawMarkers = [];
       drawPreviewLine = null;
       drawGroup.clearLayers();
@@ -2141,15 +2471,26 @@
 
     btnDraw.addEventListener('click', () => {
       if (isDrawing) exitDrawMode();
-      else startDrawMode();
+      else startDrawMode(true);
     });
 
-    document.getElementById('btnDrawEmpty').addEventListener('click', startDrawMode);
+    btnDrawSnap.addEventListener('click', () => {
+      if (osmGraphNodesList.length === 0) {
+        showToast('Descarga senderos OSM primero en el botón de Capas');
+        return;
+      }
+      drawSnapMode = !drawSnapMode;
+      if (drawSnapMode && !osmVisible) setOsmVisible(true);
+      updateSnapButtonUI();
+      showToast(drawSnapMode ? 'Imán OSM activado' : 'Modo trazo libre');
+    });
+
+    document.getElementById('btnDrawEmpty').addEventListener('click', () => startDrawMode(true));
     document.getElementById('btnDrawCancel').addEventListener('click', exitDrawMode);
 
     btnDrawUndo.addEventListener('click', () => {
-      if (drawVertices.length === 0) return;
-      drawVertices.pop();
+      if (drawNodes.length === 0) return;
+      drawNodes.pop();
       const lastMarker = drawMarkers.pop();
       if (lastMarker) drawGroup.removeLayer(lastMarker);
       redrawPolylinePreview();
@@ -2171,7 +2512,6 @@
       for (let i = 1; i < vertices.length; i++) {
         rawDist += haversineKm(vertices[i - 1].lat, vertices[i - 1].lon, vertices[i].lat, vertices[i].lon);
       }
-      // Muestrear cada ~50 m (o más en trazos muy largos, tope ~500 puntos)
       const stepKm = Math.max(0.05, rawDist / 500);
 
       const points = [];
@@ -2212,12 +2552,7 @@
       const yExact = ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n;
       const x = Math.floor(xExact);
       const y = Math.floor(yExact);
-      return {
-        x,
-        y,
-        fx: (xExact - x) * 256,
-        fy: (yExact - y) * 256
-      };
+      return { x, y, fx: (xExact - x) * 256, fy: (yExact - y) * 256 };
     }
 
     function buildDemTileUrl(z, x, y) {
@@ -2238,15 +2573,8 @@
         await new Promise((resolve, reject) => {
           const img = new Image();
           const url = URL.createObjectURL(blob);
-          img.onload = () => {
-            ctx.drawImage(img, 0, 0, 256, 256);
-            URL.revokeObjectURL(url);
-            resolve();
-          };
-          img.onerror = (err) => {
-            URL.revokeObjectURL(url);
-            reject(err);
-          };
+          img.onload = () => { ctx.drawImage(img, 0, 0, 256, 256); URL.revokeObjectURL(url); resolve(); };
+          img.onerror = (err) => { URL.revokeObjectURL(url); reject(err); };
           img.src = url;
         });
       }
@@ -2272,9 +2600,7 @@
       const v01 = readTerrariumPixel(d, x0, y1);
       const v11 = readTerrariumPixel(d, x1, y1);
 
-      const top = v00 * (1 - dx) + v10 * dx;
-      const bot = v01 * (1 - dx) + v11 * dx;
-      return top * (1 - dy) + bot * dy;
+      return (v00 * (1 - dx) + v10 * dx) * (1 - dy) + (v01 * (1 - dx) + v11 * dx) * dy;
     }
 
     async function fetchOpenMeteoElevations(points) {
@@ -2301,7 +2627,6 @@
     }
 
     async function sampleElevationsForPoints(points) {
-      // 1. Buscar cuadrantes DEM z12 en IndexedDB (y descargar los faltantes si hay señal)
       const neededTiles = new Map();
       const coordsInfo = points.map((p) => {
         const c = latLonToTileExact(p.lat, p.lon, DEM_ZOOM);
@@ -2347,7 +2672,6 @@
         }
       }
 
-      // 2. Respaldo online con Open-Meteo si algún punto quedó sin elevación
       if (validCount < points.length && navigator.onLine) {
         try {
           const missing = points.filter((p) => p.ele === null);
@@ -2363,14 +2687,16 @@
     }
 
     btnDrawFinish.addEventListener('click', async () => {
-      if (drawVertices.length < 2) return;
+      if (drawNodes.length < 2) return;
 
       btnDrawFinish.disabled = true;
       btnDrawUndo.disabled = true;
       btnDrawFinish.textContent = 'Calculando altimetría...';
 
       try {
-        const points = densifyVertices(drawVertices);
+        const rawCoords = getDrawPolylineCoords();
+        const verts = rawCoords.map((c) => ({ lat: c[0], lon: c[1] }));
+        const points = densifyVertices(verts);
         const hasEle = await sampleElevationsForPoints(points);
         const fullMetrics = computeSegmentMetrics(points, 0, points.length - 1);
 
@@ -2379,9 +2705,10 @@
           `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')} ` +
           `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
+        const usedSnap = drawNodes.some((n) => n.snappedNodeId !== null);
         const route = {
           id: 'draw_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-          name: `Trazo ${stamp}`,
+          name: `${usedSnap ? 'Sendero' : 'Trazo'} ${stamp}`,
           createdAt: Date.now(),
           isDrawn: true,
           reversed: false,
@@ -2401,7 +2728,7 @@
         loadRouteToView(route, { forceVisible: true });
 
         if (hasEle) {
-          showToast(`Trazo listo: ${route.totalDist.toFixed(2)} km · +${route.totalGain} m`);
+          showToast(`Listo: ${route.totalDist.toFixed(2)} km · +${route.totalGain} m`);
         } else {
           showToast('Sin señal ni DEM offline en esta zona: solo distancia');
         }
@@ -2541,10 +2868,7 @@
 
     function exportRouteAsGPX(route) {
       const xmlEsc = (s) =>
-        String(s || '')
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;');
+        String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
       const wptsXml = (route.waypoints || [])
         .map(
@@ -2629,9 +2953,7 @@ ${ptsXml}
       const hasEle = firstValidEle !== null;
       const distMeters = dist * 1000;
       const slope =
-        hasEle && distMeters > 5
-          ? ((lastValidEle - firstValidEle) / distMeters) * 100
-          : 0;
+        hasEle && distMeters > 5 ? ((lastValidEle - firstValidEle) / distMeters) * 100 : 0;
 
       return {
         dist,
@@ -2714,9 +3036,7 @@ ${ptsXml}
       showToast(labelToast);
     }
 
-    window.goToRoutePoint = function (ptIdx) {
-      setDestinationPoint(ptIdx, '');
-    };
+    window.goToRoutePoint = function (ptIdx) { setDestinationPoint(ptIdx, ''); };
 
     window.setPointFromIndex = function (ptIdx, target) {
       if (!currentRoute) return;
@@ -2724,10 +3044,7 @@ ${ptsXml}
       if (target === 'A') {
         autoGpsA = false;
         idxA = Math.max(0, Math.min(maxIdx - 1, ptIdx));
-        if (idxA >= idxB) {
-          idxB = maxIdx;
-          destName = '';
-        }
+        if (idxA >= idxB) { idxB = maxIdx; destName = ''; }
         sliderAEl.value = idxA;
         sliderBEl.value = idxB;
         updateGpsLockBtn();
@@ -2748,10 +3065,7 @@ ${ptsXml}
         autoGpsA = false;
         const maxIdx = currentRoute.points.length - 1;
         idxA = Math.max(0, Math.min(maxIdx - 1, w.nearestIdx));
-        if (idxA >= idxB) {
-          idxB = maxIdx;
-          destName = '';
-        }
+        if (idxA >= idxB) { idxB = maxIdx; destName = ''; }
         sliderAEl.value = idxA;
         sliderBEl.value = idxB;
         updateGpsLockBtn();
@@ -2833,7 +3147,9 @@ ${ptsXml}
       btnRouteVis.classList.remove('hidden');
 
       document.getElementById('mDirection').textContent = route.reversed ? 'Invertida' : 'Original';
-      document.getElementById('mWptCount').textContent = route.isDrawn
+      document.getElementById('mWptCount').textContent = route.isOsm
+        ? 'Sendero OSM'
+        : route.isDrawn
         ? 'Trazo manual'
         : `${route.waypoints.length} wpts`;
 
@@ -2843,17 +3159,11 @@ ${ptsXml}
 
       const latLngs = route.points.map((p) => [p.lat, p.lon]);
 
-      L.polyline(latLngs, {
-        color: '#000000',
-        weight: 22,
-        opacity: 0
-      }).on('click', handleTrackTap).addTo(routeGroup);
+      L.polyline(latLngs, { color: '#000000', weight: 22, opacity: 0 })
+        .on('click', handleTrackTap).addTo(routeGroup);
 
-      baseLine = L.polyline(latLngs, {
-        color: '#2563eb',
-        weight: 4,
-        opacity: 0.6
-      }).on('click', handleTrackTap).addTo(routeGroup);
+      baseLine = L.polyline(latLngs, { color: '#2563eb', weight: 4, opacity: 0.6 })
+        .on('click', handleTrackTap).addTo(routeGroup);
 
       const pStart = route.points[0];
       const pEnd = route.points[route.points.length - 1];
@@ -2903,11 +3213,8 @@ ${ptsXml}
       sliderBEl.max = maxIdx;
       sliderBEl.value = idxB;
 
-      segmentLine = L.polyline(latLngs, {
-        color: '#f97316',
-        weight: 6,
-        opacity: 0.95
-      }).on('click', handleTrackTap).addTo(segmentGroup);
+      segmentLine = L.polyline(latLngs, { color: '#f97316', weight: 6, opacity: 0.95 })
+        .on('click', handleTrackTap).addTo(segmentGroup);
 
       markerA = L.marker([route.points[idxA].lat, route.points[idxA].lon], {
         icon: makePinIcon('A', 'pin-a', 28),
@@ -2919,11 +3226,8 @@ ${ptsXml}
         zIndexOffset: 500
       }).addTo(segmentGroup);
 
-      if (opts.forceVisible && routeOpacityPct === 0) {
-        applyRouteVisibility(100);
-      } else {
-        applyRouteVisibility(routeOpacityPct, false);
-      }
+      if (opts.forceVisible && routeOpacityPct === 0) applyRouteVisibility(100);
+      else applyRouteVisibility(routeOpacityPct, false);
 
       if (!opts.keepBounds) {
         setSheetMinimized(false);
@@ -2962,7 +3266,6 @@ ${ptsXml}
         if (!chartArea || !scales.x || !scales.y) return;
 
         const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-
         ctx.save();
 
         const distA = currentRoute.points[idxA]?.dist ?? 0;
@@ -3104,21 +3407,11 @@ ${ptsXml}
               min: 0,
               max: Math.max(0.01, route.totalDist),
               grid: { color: gridColor },
-              ticks: {
-                color: tickColor,
-                maxTicksLimit: 6,
-                font: { size: 10 },
-                callback: (v) => `${Number(v).toFixed(1)}k`
-              }
+              ticks: { color: tickColor, maxTicksLimit: 6, font: { size: 10 }, callback: (v) => `${Number(v).toFixed(1)}k` }
             },
             y: {
               grid: { color: gridColor },
-              ticks: {
-                color: tickColor,
-                maxTicksLimit: 4,
-                font: { size: 10 },
-                callback: (v) => `${Math.round(v)}m`
-              }
+              ticks: { color: tickColor, maxTicksLimit: 4, font: { size: 10 }, callback: (v) => `${Math.round(v)}m` }
             }
           }
         },
@@ -3211,20 +3504,14 @@ ${ptsXml}
       autoGpsA = false;
       updateGpsLockBtn();
       let val = parseInt(sliderAEl.value, 10);
-      if (val >= idxB) {
-        val = Math.max(0, idxB - 1);
-        sliderAEl.value = val;
-      }
+      if (val >= idxB) { val = Math.max(0, idxB - 1); sliderAEl.value = val; }
       idxA = val;
       scheduleSegmentUpdate();
     });
 
     sliderBEl.addEventListener('input', () => {
       let val = parseInt(sliderBEl.value, 10);
-      if (val <= idxA) {
-        val = Math.min(currentRoute.points.length - 1, idxA + 1);
-        sliderBEl.value = val;
-      }
+      if (val <= idxA) { val = Math.min(currentRoute.points.length - 1, idxA + 1); sliderBEl.value = val; }
       idxB = val;
       destName = '';
       scheduleSegmentUpdate();
@@ -3265,12 +3552,7 @@ ${ptsXml}
           const prev = revPts[revPts.length - 1];
           cumDist += haversineKm(prev.lat, prev.lon, p.lat, p.lon);
         }
-        revPts.push({
-          lat: p.lat,
-          lon: p.lon,
-          ele: p.ele,
-          dist: Math.round(cumDist * 10000) / 10000
-        });
+        revPts.push({ lat: p.lat, lon: p.lon, ele: p.ele, dist: Math.round(cumDist * 10000) / 10000 });
       }
 
       const nextA = maxIdx - idxB;
@@ -3295,7 +3577,7 @@ ${ptsXml}
     }
 
     /* =========================================================================
-       7. DESCARGA DE TILES OFFLINE (TOPO / SATÉLITE / OSM + DEM ALTIMETRÍA)
+       7. DESCARGA DE TILES OFFLINE (MAPA + DEM + SENDEROS OSM VECTORIALES)
        ========================================================================= */
     function latLonToTile(lat, lon, z) {
       const n = 2 ** z;
@@ -3337,6 +3619,23 @@ ${ptsXml}
       return Array.from(tilesMap.values());
     }
 
+    function computeRouteBbox(route, padDeg = 0.03) {
+      let minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
+      for (let i = 0; i < route.points.length; i++) {
+        const p = route.points[i];
+        if (p.lat < minLat) minLat = p.lat;
+        if (p.lat > maxLat) maxLat = p.lat;
+        if (p.lon < minLon) minLon = p.lon;
+        if (p.lon > maxLon) maxLon = p.lon;
+      }
+      return {
+        south: minLat - padDeg,
+        west: minLon - padDeg,
+        north: maxLat + padDeg,
+        east: maxLon + padDeg
+      };
+    }
+
     function buildTileUrl(layerId, z, x, y) {
       const cfg = TILE_LAYERS_CONFIG[layerId];
       let url = cfg.url.replace('{z}', z).replace('{x}', x).replace('{y}', y);
@@ -3348,7 +3647,9 @@ ${ptsXml}
     }
 
     const chkIncludeDem = document.getElementById('chkIncludeDem');
+    const chkIncludeOsm = document.getElementById('chkIncludeOsm');
     chkIncludeDem.addEventListener('change', refreshOfflineModalInfo);
+    chkIncludeOsm.addEventListener('change', refreshOfflineModalInfo);
 
     document.querySelectorAll('[data-dl-layer]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -3380,10 +3681,11 @@ ${ptsXml}
       if (currentRoute) {
         const tiles = computeCorridorTiles(currentRoute, 11, downloadMaxZoom);
         const demTiles = chkIncludeDem.checked ? computeCorridorTiles(currentRoute, DEM_ZOOM, DEM_ZOOM) : [];
-        const totalCount = tiles.length + demTiles.length;
-        const estMB = ((tiles.length * cfg.avgKB + demTiles.length * 35) / 1024).toFixed(1);
+        const osmExtraKB = chkIncludeOsm.checked ? 500 : 0;
+        const estMB = ((tiles.length * cfg.avgKB + demTiles.length * 35 + osmExtraKB) / 1024).toFixed(1);
         const demTxt = demTiles.length ? ` + ${demTiles.length} DEM` : '';
-        document.getElementById('offTileEstimate').textContent = `${tiles.length} mapa${demTxt}`;
+        const osmTxt = chkIncludeOsm.checked ? ' + OSM' : '';
+        document.getElementById('offTileEstimate').textContent = `${tiles.length} mapa${demTxt}${osmTxt}`;
         document.getElementById('offSizeEstimate').textContent = `~${estMB} MB`;
         btnStart.textContent = `Descargar ${cfg.name}`;
         btnStart.disabled = false;
@@ -3401,6 +3703,7 @@ ${ptsXml}
       document.getElementById('offCacheCurrent').textContent = `${stats.count} tiles (${mb} MB)`;
       document.getElementById('offCacheBreakdown').textContent =
         `Topo: ${stats.byLayer.topo} · Sat: ${stats.byLayer.sat} · OSM: ${stats.byLayer.osm} · DEM: ${stats.byLayer.dem}`;
+      document.getElementById('offOsmCurrent').textContent = `${osmTrails.length} tramos`;
 
       const persistEl = document.getElementById('offPersistStatus');
       const quotaEl = document.getElementById('offQuotaInfo');
@@ -3442,20 +3745,12 @@ ${ptsXml}
 
       const layerId = downloadLayerId;
       const mapTiles = computeCorridorTiles(currentRoute, 11, downloadMaxZoom).map((t) => ({
-        layerId,
-        z: t.z,
-        x: t.x,
-        y: t.y,
-        url: buildTileUrl(layerId, t.z, t.x, t.y)
+        layerId, z: t.z, x: t.x, y: t.y, url: buildTileUrl(layerId, t.z, t.x, t.y)
       }));
 
       const demTiles = chkIncludeDem.checked
         ? computeCorridorTiles(currentRoute, DEM_ZOOM, DEM_ZOOM).map((t) => ({
-            layerId: 'dem',
-            z: t.z,
-            x: t.x,
-            y: t.y,
-            url: buildDemTileUrl(t.z, t.x, t.y)
+            layerId: 'dem', z: t.z, x: t.x, y: t.y, url: buildDemTileUrl(t.z, t.x, t.y)
           }))
         : [];
 
@@ -3514,6 +3809,22 @@ ${ptsXml}
 
       await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()));
 
+      let osmMsg = '';
+      if (chkIncludeOsm.checked && !downloadController.signal.aborted) {
+        statusTxt.textContent = 'Descargando senderos vectoriales OSM...';
+        try {
+          const bb = computeRouteBbox(currentRoute, 0.03);
+          const osmCount = await fetchOsmTrailsForBbox(
+            bb.south, bb.west, bb.north, bb.east, downloadController.signal
+          );
+          osmMsg = ` · ${osmCount} senderos OSM`;
+        } catch (err) {
+          if (!downloadController.signal.aborted) {
+            osmMsg = ' · (OSM pendiente)';
+          }
+        }
+      }
+
       const aborted = downloadController.signal.aborted;
       downloadController = null;
       btnStart.classList.remove('hidden');
@@ -3526,9 +3837,9 @@ ${ptsXml}
         showToast('Descarga pausada');
       } else {
         statusTxt.textContent = failed > 0
-          ? `Listo con ${failed} cuadrantes omitidos por red.`
-          : `${TILE_LAYERS_CONFIG[layerId].name} listo para usar sin señal.`;
-        showToast('Mapa offline guardado');
+          ? `Listo con ${failed} tiles omitidos${osmMsg}.`
+          : `${TILE_LAYERS_CONFIG[layerId].name} listo sin señal${osmMsg}.`;
+        showToast('Descarga offline completada');
         if (activeLayerId === layerId) leafletLayers[activeLayerId].redraw();
       }
     });
@@ -3538,12 +3849,20 @@ ${ptsXml}
     });
 
     document.getElementById('btnClearTiles').addEventListener('click', async () => {
-      if (!confirm('¿Borrar todos los cuadrantes descargados (Topo, Satélite, OSM y DEM)? Tus rutas GPX seguirán guardadas.')) return;
+      if (!confirm('¿Borrar todos los cuadrantes de mapa y DEM? Tus rutas GPX y senderos OSM seguirán guardados.')) return;
       await idbClear('tiles');
       document.getElementById('dlProgressFill').style.width = '0%';
       document.getElementById('dlStatusText').classList.add('hidden');
       await refreshOfflineModalInfo();
-      showToast('Caché de mapas eliminada');
+      showToast('Mapas y DEM eliminados');
+    });
+
+    document.getElementById('btnClearOsm').addEventListener('click', async () => {
+      if (!confirm('¿Borrar todos los senderos vectoriales OSM guardados?')) return;
+      await idbClear('osm_trails');
+      await loadOsmTrailsFromIDB();
+      await refreshOfflineModalInfo();
+      showToast('Senderos OSM eliminados');
     });
 
     /* =========================================================================
@@ -3620,10 +3939,7 @@ ${ptsXml}
       autoGpsA = !autoGpsA;
       if (autoGpsA) {
         const maxIdx = currentRoute.points.length - 1;
-        if (gpsProjection.idx >= idxB) {
-          idxB = maxIdx;
-          destName = '';
-        }
+        if (gpsProjection.idx >= idxB) { idxB = maxIdx; destName = ''; }
         idxA = Math.min(idxB - 1, Math.max(0, gpsProjection.idx));
         sliderAEl.value = idxA;
         sliderBEl.value = idxB;
@@ -3669,11 +3985,7 @@ ${ptsXml}
 
           if (!gpsMarker) {
             gpsCircle = L.circle(ll, {
-              radius: accuracy,
-              color: '#2563eb',
-              fillColor: '#3b82f6',
-              fillOpacity: 0.15,
-              weight: 1
+              radius: accuracy, color: '#2563eb', fillColor: '#3b82f6', fillOpacity: 0.15, weight: 1
             }).addTo(gpsGroup);
 
             gpsMarker = L.marker(ll, {
@@ -3758,7 +4070,7 @@ ${ptsXml}
       routes.forEach((r) => {
         const item = document.createElement('div');
         item.className = 'route-item' + (currentRoute && currentRoute.id === r.id ? ' selected' : '');
-        const tag = r.isDrawn ? 'Trazo' : `${r.waypoints.length} wpts`;
+        const tag = r.isOsm ? 'OSM' : r.isDrawn ? 'Trazo' : `${r.waypoints.length} wpts`;
         item.innerHTML = `
           <div class="route-item-info">
             <div class="route-item-name">${escapeHtml(r.name)}</div>
@@ -3915,7 +4227,9 @@ ${ptsXml}
         .replace(/"/g, '&quot;');
     }
 
+    // Inicio: restaurar senderos OSM y última ruta guardada (100% offline)
     (async function boot() {
+      await loadOsmTrailsFromIDB();
       const lastId = localStorage.getItem('topogpx_last_route');
       if (lastId) {
         const saved = await idbGet('routes', lastId);
