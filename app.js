@@ -322,35 +322,30 @@ let markerB = null;
 let segmentLine = null;
 let sheetMinimized = false;
 
-// Datos vectoriales OSM en memoria
-let osmTrails = []; // senderos + calles
+let osmTrails = [];
 let osmTrailsById = new Map();
-let osmGraph = new Map(); // nodeId -> { id, lat, lon, hasTrail, hasRoad, edges: [{ to, dist, kind }] }
+let osmGraph = new Map();
 let osmGraphNodesList = [];
 let osmWater = [];
 let osmPois = [];
 let savedZones = [];
 
-// Visibilidad de capas destacadas
 let osmVisible = localStorage.getItem('topogpx_osm_visible') === '1';
 let waterVisible = localStorage.getItem('topogpx_water_visible') === '1';
 let poisVisible = localStorage.getItem('topogpx_pois_visible') === '1';
 let zonesVisible = localStorage.getItem('topogpx_zones_visible') === '1';
 
-// Estado de dibujo con imán ('all' | 'trail' | 'free')
 let isDrawing = false;
 let drawSnapMode = 'all';
 let drawNodes = [];
 let drawPreviewLine = null;
 let drawMarkers = [];
 
-// Estado de selección de área offline
 let isSelectingArea = false;
-let customDownloadArea = null; // { south, west, north, east, kmW, kmH, name }
+let customDownloadArea = null;
 let downloadMaxZoom = 15;
 let downloadController = null;
 
-// GPS
 let gpsWatchId = null;
 let gpsMarker = null;
 let gpsCircle = null;
@@ -1145,7 +1140,6 @@ function parseOverpassResponse(json) {
     const el = elements[i];
     if (el.type !== 'way') continue;
 
-    // Campings poligonales devueltos con `out center tags`
     if (el.center && el.tags && el.tags.tourism) {
       pois.push({
         id: 'pw_' + el.id,
@@ -1198,7 +1192,7 @@ function parseOverpassResponse(json) {
   return { ways, water, pois };
 }
 
-async function fetchOsmVectorsForBbox(south, west, north, east, signal) {
+async function fetchSingleOverpassChunk(south, west, north, east, signal) {
   const b = `${south.toFixed(5)},${west.toFixed(5)},${north.toFixed(5)},${east.toFixed(5)}`;
   const query = `[out:json][timeout:30];
 (
@@ -1229,26 +1223,67 @@ out skel qt;
       });
       if (!res.ok) throw new Error('Overpass HTTP ' + res.status);
       const json = await res.json();
-      const parsed = parseOverpassResponse(json);
-
-      await Promise.all([
-        idbPutBatch('osm_trails', parsed.ways),
-        idbPutBatch('osm_water', parsed.water),
-        idbPutBatch('osm_pois', parsed.pois)
-      ]);
-
-      await loadAllVectorsFromIDB();
-      return {
-        ways: parsed.ways.length,
-        water: parsed.water.length,
-        pois: parsed.pois.length
-      };
+      return parseOverpassResponse(json);
     } catch (err) {
       if (signal && signal.aborted) throw err;
       lastErr = err;
     }
   }
   throw lastErr || new Error('No se pudo conectar a Overpass API');
+}
+
+/**
+ * Divide automáticamente zonas grandes (como rutas de 100+ km) en subcuadrantes
+ * de ~0.35° para evitar timeouts de Overpass API.
+ */
+async function fetchOsmVectorsForBbox(south, west, north, east, signal, onProgress) {
+  const MAX_SPAN = 0.35;
+  const rows = Math.min(4, Math.max(1, Math.ceil((north - south) / MAX_SPAN)));
+  const cols = Math.min(4, Math.max(1, Math.ceil((east - west) / MAX_SPAN)));
+  const latStep = (north - south) / rows;
+  const lonStep = (east - west) / cols;
+  const totalChunks = rows * cols;
+
+  let doneChunks = 0;
+  let totalWays = 0;
+  let totalWater = 0;
+  let totalPois = 0;
+  let succeededChunks = 0;
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (signal && signal.aborted) throw new DOMException('Aborted', 'AbortError');
+      const s = south + r * latStep;
+      const n = r === rows - 1 ? north : south + (r + 1) * latStep;
+      const w = west + c * lonStep;
+      const e = c === cols - 1 ? east : west + (c + 1) * lonStep;
+
+      if (onProgress) onProgress(doneChunks + 1, totalChunks);
+
+      try {
+        const parsed = await fetchSingleOverpassChunk(s, w, n, e, signal);
+        await Promise.all([
+          idbPutBatch('osm_trails', parsed.ways),
+          idbPutBatch('osm_water', parsed.water),
+          idbPutBatch('osm_pois', parsed.pois)
+        ]);
+        totalWays += parsed.ways.length;
+        totalWater += parsed.water.length;
+        totalPois += parsed.pois.length;
+        succeededChunks++;
+        if (totalChunks > 1) await new Promise((res) => setTimeout(res, 250));
+      } catch (err) {
+        if (signal && signal.aborted) throw err;
+        console.warn(`Bloque Overpass ${doneChunks + 1}/${totalChunks} omitido:`, err);
+      }
+      doneChunks++;
+    }
+  }
+
+  if (succeededChunks === 0) throw new Error('Overpass sin respuesta');
+
+  await loadAllVectorsFromIDB();
+  return { ways: totalWays, water: totalWater, pois: totalPois };
 }
 
 btnToggleOsmTrails.addEventListener('click', () => {
@@ -1282,8 +1317,8 @@ btnDownloadOsmView.addEventListener('click', async () => {
   }
 
   const b = map.getBounds();
-  if (b.getNorth() - b.getSouth() > 0.6 || b.getEast() - b.getWest() > 0.6) {
-    showToast('Acerca más el mapa para cargar esta zona.');
+  if (b.getNorth() - b.getSouth() > 1.8 || b.getEast() - b.getWest() > 1.8) {
+    showToast('Acerca un poco más el mapa (máximo ~200 km).');
     return;
   }
 
@@ -1291,7 +1326,16 @@ btnDownloadOsmView.addEventListener('click', async () => {
   btnDownloadOsmView.textContent = 'Cargando datos OSM...';
   try {
     await ensurePersistentStorage(true);
-    const res = await fetchOsmVectorsForBbox(b.getSouth(), b.getWest(), b.getNorth(), b.getEast());
+    const res = await fetchOsmVectorsForBbox(
+      b.getSouth(),
+      b.getWest(),
+      b.getNorth(),
+      b.getEast(),
+      null,
+      (cur, tot) => {
+        if (tot > 1) btnDownloadOsmView.textContent = `Cargando bloque ${cur}/${tot}...`;
+      }
+    );
     if (res.ways > 0) setOsmVisible(true);
     if (res.water > 0) setWaterVisible(true);
     if (res.pois > 0) setPoisVisible(true);
@@ -1306,7 +1350,7 @@ btnDownloadOsmView.addEventListener('click', async () => {
 });
 
 /* =========================================================================
-   4.4 SELECCIÓN VISUAL DE ÁREA OFFLINE SOBRE EL MAPA
+   4.4 SELECCIÓN VISUAL DE ÁREA OFFLINE SOBRE EL MAPA (HASTA ~200×200 KM)
    ========================================================================= */
 const areaOverlay = document.getElementById('areaOverlay');
 const areaFrame = document.getElementById('areaFrame');
@@ -1344,16 +1388,22 @@ function getFrameGeographicBounds() {
 function updateAreaPickerMetrics() {
   if (!isSelectingArea) return;
   const b = getFrameGeographicBounds();
-  const tilesZ15 = computeBboxTiles(b, 11, 15).length;
   const tilesZ14 = computeBboxTiles(b, 11, 14).length;
+  const tilesZ15 = computeBboxTiles(b, 11, 15).length;
+  const mb14 = ((tilesZ14 * 28) / 1024).toFixed(0);
+  const mb15 = ((tilesZ15 * 28) / 1024).toFixed(0);
 
   areaDimsText.textContent = `Área: ${b.kmW.toFixed(1)} km × ${b.kmH.toFixed(1)} km`;
 
-  if (tilesZ15 > 2600 && tilesZ14 > 900) {
-    areaHintText.textContent = '⚠ Área muy grande: acerca un poco más el zoom';
+  // Solo bloquear si es de escala país (>250 km de lado)
+  if (tilesZ14 > 9000) {
+    areaHintText.textContent = '⚠ Demasiado grande (>250 km): acerca un poco el zoom';
     btnAreaConfirm.disabled = true;
+  } else if (tilesZ15 > 2600) {
+    areaHintText.textContent = `Zona amplia: ~${mb14} MB en z14 · ~${mb15} MB en z15 (recomendado z14)`;
+    btnAreaConfirm.disabled = false;
   } else {
-    areaHintText.textContent = `~${tilesZ14} tiles (z14) · ~${tilesZ15} tiles (z15) por mapa`;
+    areaHintText.textContent = `~${mb14} MB (z14) · ~${mb15} MB (z15) por cada mapa`;
     btnAreaConfirm.disabled = false;
   }
 }
@@ -1370,7 +1420,6 @@ function startAreaSelectionMode() {
   areaBar.classList.remove('hidden');
   areaNameInput.value = document.getElementById('offZoneNameInput').value.trim();
 
-  // Mostrar zonas ya descargadas para que el usuario vea qué ya tiene cubierto
   if (savedZones.length > 0 && !zonesVisible) setZonesVisible(true);
 
   updateAreaPickerMetrics();
@@ -1406,6 +1455,16 @@ btnAreaConfirm.addEventListener('click', async () => {
     kmH: b.kmH,
     name: typedName
   };
+
+  // Para zonas muy grandes (>3000 tiles en z15), sugerir z14 sin impedir cambiar a z15
+  const z15Count = computeBboxTiles(b, 11, 15).length;
+  if (z15Count > 3000 && downloadMaxZoom === 15) {
+    downloadMaxZoom = 14;
+    document.querySelectorAll('[data-dl-zoom]').forEach((btn) =>
+      btn.classList.toggle('active', parseInt(btn.dataset.dlZoom, 10) === 14)
+    );
+    showToast('Zona grande: preseleccionado z11–14 (puedes cambiar a z15)');
+  }
 
   exitAreaSelectionMode();
   if (typedName) document.getElementById('offZoneNameInput').value = typedName;
@@ -1664,10 +1723,6 @@ map.on('click', (e) => {
   if (isDrawing) addDrawPoint(e.latlng);
 });
 
-/**
- * Conserva TODOS los vértices originales (evita colapso en curvas densas)
- * e interpola puntos extra solo en tramos largos.
- */
 function densifyVertices(vertices) {
   if (!vertices || vertices.length === 0) return [];
   let rawDist = 0;
@@ -2738,7 +2793,7 @@ function fitCurrentRoute() {
 }
 
 /* =========================================================================
-   7. DESCARGA OFFLINE + GESTIÓN DE ZONAS GUARDADAS
+   7. DESCARGA OFFLINE + GESTIÓN DE ZONAS GUARDADAS (APTO PARA 100+ KM)
    ========================================================================= */
 const layerCheckboxes = {
   topo: document.getElementById('chkLayerTopo'),
@@ -2842,7 +2897,7 @@ function getDownloadTargetArea() {
     return {
       ok: true,
       isCustom: false,
-      label: `Ruta: ${currentRoute.name}`,
+      label: `Corredor de ruta: ${currentRoute.name} (${currentRoute.totalDist.toFixed(0)} km)`,
       defaultName: currentRoute.name,
       getTiles: (minZ, maxZ) => computeCorridorTiles(currentRoute, minZ, maxZ),
       bbox: { south: minLat - 0.03, west: minLon - 0.03, north: maxLat + 0.03, east: maxLon + 0.03 }
@@ -2851,7 +2906,7 @@ function getDownloadTargetArea() {
 
   const mb = map.getBounds();
   const b = { south: mb.getSouth(), west: mb.getWest(), north: mb.getNorth(), east: mb.getEast() };
-  if (b.north - b.south > 0.35 || b.east - b.west > 0.35) {
+  if (b.north - b.south > 2.0 || b.east - b.west > 2.0) {
     return { ok: false, isCustom: false, label: 'Usa "Elegir área en el mapa" o acerca el zoom' };
   }
   return {
@@ -2878,7 +2933,18 @@ function buildTileUrl(layerId, z, x, y) {
   return url;
 }
 
-// Pestañas del modal offline
+async function fetchTileWithRetry(url, signal, retries = 2) {
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const res = await fetch(url, { mode: 'cors', signal });
+    if (res.ok) return await res.blob();
+    if ((res.status === 429 || res.status >= 500) && attempt < retries) {
+      await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+      continue;
+    }
+    throw new Error('HTTP ' + res.status);
+  }
+}
+
 function setOfflineModalTab(tab) {
   document.querySelectorAll('[data-off-tab]').forEach((b) => {
     b.classList.toggle('active', b.dataset.offTab === tab);
@@ -2958,10 +3024,10 @@ async function refreshOfflineModalInfo() {
   } else {
     btnPersist.classList.add('hidden');
   }
-  document.getElementById('offStorageLine').textContent =
-    `Total en celular: ${totalMB} MB (${stats.count} tiles)${persistTxt}`;
 
   const btnStart = document.getElementById('btnStartDownload');
+  let sizeWarning = '';
+
   if (!area.ok) {
     btnStart.disabled = true;
     btnStart.textContent = 'Elige un área en el mapa arriba';
@@ -2975,11 +3041,18 @@ async function refreshOfflineModalInfo() {
     selectedLayers.forEach((id) => {
       estKB += baseTiles.length * TILE_LAYERS_CONFIG[id].avgKB;
     });
-    const estMB = (estKB / 1024).toFixed(1);
+    const estMBNum = estKB / 1024;
+    const estMB = estMBNum.toFixed(1);
     const names = selectedLayers.map((id) => TILE_LAYERS_CONFIG[id].shortName).join(' + ');
     btnStart.disabled = false;
     btnStart.textContent = `Descargar ${names} (~${estMB} MB)`;
+    if (estMBNum > 150) {
+      sizeWarning = ' · Descarga grande: usa Wi-Fi';
+    }
   }
+
+  document.getElementById('offStorageLine').textContent =
+    `Total en celular: ${totalMB} MB (${stats.count} tiles)${persistTxt}${sizeWarning}`;
 
   updateVectorControlsUI();
 }
@@ -3045,7 +3118,6 @@ async function renderZonesList() {
       ev.stopPropagation();
       if (!confirm(`¿Eliminar la zona "${z.name}" y liberar sus mapas exclusivos?`)) return;
 
-      // Proteger tiles compartidos por otras zonas antes de borrar
       const otherZones = savedZones.filter((o) => o.id !== z.id);
       const protectedKeys = new Set();
       otherZones.forEach((o) => {
@@ -3133,13 +3205,11 @@ document.getElementById('btnStartDownload').addEventListener('click', async () =
         if (existing) {
           zoneTotalBytes += existing.size || (existing.blob ? existing.blob.size : 0);
         } else {
-          const res = await fetch(item.url, { mode: 'cors', signal: downloadController.signal });
-          if (!res.ok) throw new Error('HTTP ' + res.status);
-          const blob = await res.blob();
+          const blob = await fetchTileWithRetry(item.url, downloadController.signal, 2);
           downloadedBytes += blob.size;
           zoneTotalBytes += blob.size;
           await idbPut('tiles', { key: item.key, layerId: item.layerId, blob, size: blob.size });
-          await new Promise((r) => setTimeout(r, 55));
+          await new Promise((r) => setTimeout(r, 65));
         }
       } catch (err) {
         if (downloadController.signal.aborted) break;
@@ -3161,13 +3231,24 @@ document.getElementById('btnStartDownload').addEventListener('click', async () =
     statusTxt.textContent = 'Descargando senderos, calles, ríos y campings...';
     try {
       const bb = area.bbox;
-      const v = await fetchOsmVectorsForBbox(bb.south, bb.west, bb.north, bb.east, downloadController.signal);
+      const v = await fetchOsmVectorsForBbox(
+        bb.south,
+        bb.west,
+        bb.north,
+        bb.east,
+        downloadController.signal,
+        (cur, tot) => {
+          statusTxt.textContent =
+            tot > 1
+              ? `Descargando vectores OSM (bloque ${cur}/${tot})...`
+              : 'Descargando senderos, calles, ríos y campings...';
+        }
+      );
       vecMsg = ` · ${v.ways} vías, ${v.water} ríos, ${v.pois} campings/agua`;
     } catch (err) {
       if (!downloadController.signal.aborted) vecMsg = ' (vectores pendientes)';
     }
 
-    // Guardar registro de la zona descargada
     const typedName = document.getElementById('offZoneNameInput').value.trim();
     const zoneRecord = {
       id: 'zone_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
@@ -3602,7 +3683,6 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
-// Arranque: restaurar vectores, zonas y última ruta (100% offline)
 (async function boot() {
   await loadAllVectorsFromIDB();
   const lastId = localStorage.getItem('topogpx_last_route');
