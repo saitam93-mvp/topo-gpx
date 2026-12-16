@@ -35,10 +35,10 @@ async function ensurePersistentStorage(silent = true) {
 ensurePersistentStorage(true);
 
 /* =========================================================================
-   2. INDEXEDDB v3 (RUTAS + TILES/DEM + SENDEROS/CALLES + RÍOS + POIS + ZONAS)
+   2. INDEXEDDB v4 (RUTAS + TILES/DEM + VECTORES + ZONAS + COLA DE DESCARGAS)
    ========================================================================= */
 const DB_NAME = 'TopoGPX_DB';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 
 function openDB() {
   return new Promise((resolve, reject) => {
@@ -51,6 +51,7 @@ function openDB() {
       if (!db.objectStoreNames.contains('osm_water')) db.createObjectStore('osm_water', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('osm_pois')) db.createObjectStore('osm_pois', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('offline_zones')) db.createObjectStore('offline_zones', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('download_jobs')) db.createObjectStore('download_jobs', { keyPath: 'id' });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -96,6 +97,16 @@ async function idbGetAll(store) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(store, 'readonly');
     const req = tx.objectStore(store).getAll();
+    req.onsuccess = () => resolve(req.result || []);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbGetAllKeys(store) {
+  const db = await dbPromise;
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(store, 'readonly');
+    const req = tx.objectStore(store).getAllKeys();
     req.onsuccess = () => resolve(req.result || []);
     req.onerror = () => reject(req.error);
   });
@@ -164,6 +175,39 @@ async function getTilesCacheStats() {
     };
     req.onerror = () => reject(req.error);
   });
+}
+
+async function getExistingTileInfo(keys) {
+  const db = await dbPromise;
+  const existingKeys = new Set(await idbGetAllKeys('tiles'));
+  let existingBytes = 0;
+  const missingKeys = [];
+
+  for (let i = 0; i < keys.length; i++) {
+    if (!existingKeys.has(keys[i])) missingKeys.push(keys[i]);
+  }
+
+  // Sumar tamaño aproximado/real de tiles ya guardados si son pocos, o estimar rápido
+  const alreadyPresent = keys.length - missingKeys.length;
+  if (alreadyPresent > 0 && alreadyPresent <= 400) {
+    await new Promise((resolve) => {
+      const tx = db.transaction('tiles', 'readonly');
+      const os = tx.objectStore('tiles');
+      for (let i = 0; i < keys.length; i++) {
+        if (!existingKeys.has(keys[i])) continue;
+        const req = os.get(keys[i]);
+        req.onsuccess = () => {
+          if (req.result) existingBytes += req.result.size || (req.result.blob ? req.result.blob.size : 0);
+        };
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } else if (alreadyPresent > 400) {
+    existingBytes = alreadyPresent * 26 * 1024;
+  }
+
+  return { existingKeys, missingKeys, existingBytes };
 }
 
 /* =========================================================================
@@ -343,8 +387,10 @@ let drawMarkers = [];
 
 let isSelectingArea = false;
 let customDownloadArea = null;
-let downloadMaxZoom = 15;
 let downloadController = null;
+let activeBgFetchReg = null;
+let currentPendingJob = null;
+let wakeLockSentinel = null;
 
 let gpsWatchId = null;
 let gpsMarker = null;
@@ -354,7 +400,7 @@ let gpsProjection = null;
 let autoGpsA = false;
 
 /* =========================================================================
-   4.1 ORIENTACIÓN Y REAJUSTE DE PANTALLA
+   4.1 ORIENTACIÓN, WAKE LOCK Y REAJUSTE DE PANTALLA
    ========================================================================= */
 function isCompactLandscape() {
   return window.matchMedia('(orientation: landscape) and (max-height: 600px)').matches;
@@ -383,6 +429,31 @@ function handleViewportChange() {
 
 window.addEventListener('resize', handleViewportChange);
 window.addEventListener('orientationchange', handleViewportChange);
+
+async function acquireWakeLock() {
+  if (!('wakeLock' in navigator) || wakeLockSentinel) return;
+  try {
+    wakeLockSentinel = await navigator.wakeLock.request('screen');
+    wakeLockSentinel.addEventListener('release', () => { wakeLockSentinel = null; });
+  } catch {
+    wakeLockSentinel = null;
+  }
+}
+
+async function releaseWakeLock() {
+  if (!wakeLockSentinel) return;
+  try {
+    await wakeLockSentinel.release();
+  } catch {}
+  wakeLockSentinel = null;
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    if (downloadController) acquireWakeLock();
+    syncActiveJobsUI();
+  }
+});
 
 /* =========================================================================
    4.2 CONTROL DE MAPA BASE, CAPAS DESTACADAS Y VISIBILIDAD DE RUTA
@@ -1031,10 +1102,10 @@ function renderZonesLayer() {
     const rect = L.rectangle(
       [[b.south, b.west], [b.north, b.east]],
       {
-        color: '#14b8a6',
+        color: z.incompleteCount > 0 ? '#f59e0b' : '#14b8a6',
         weight: 2,
         dashArray: '6, 5',
-        fillColor: '#14b8a6',
+        fillColor: z.incompleteCount > 0 ? '#f59e0b' : '#14b8a6',
         fillOpacity: 0.09,
         interactive: false
       }
@@ -1232,10 +1303,6 @@ out skel qt;
   throw lastErr || new Error('No se pudo conectar a Overpass API');
 }
 
-/**
- * Divide automáticamente zonas grandes (como rutas de 100+ km) en subcuadrantes
- * de ~0.35° para evitar timeouts de Overpass API.
- */
 async function fetchOsmVectorsForBbox(south, west, north, east, signal, onProgress) {
   const MAX_SPAN = 0.35;
   const rows = Math.min(4, Math.max(1, Math.ceil((north - south) / MAX_SPAN)));
@@ -1395,7 +1462,6 @@ function updateAreaPickerMetrics() {
 
   areaDimsText.textContent = `Área: ${b.kmW.toFixed(1)} km × ${b.kmH.toFixed(1)} km`;
 
-  // Solo bloquear si es de escala país (>250 km de lado)
   if (tilesZ14 > 9000) {
     areaHintText.textContent = '⚠ Demasiado grande (>250 km): acerca un poco el zoom';
     btnAreaConfirm.disabled = true;
@@ -1456,14 +1522,11 @@ btnAreaConfirm.addEventListener('click', async () => {
     name: typedName
   };
 
-  // Para zonas muy grandes (>3000 tiles en z15), sugerir z14 sin impedir cambiar a z15
+  // En zonas muy grandes, sugerir z14 sin bloquear que el usuario suba a z15 por capa
   const z15Count = computeBboxTiles(b, 11, 15).length;
-  if (z15Count > 3000 && downloadMaxZoom === 15) {
-    downloadMaxZoom = 14;
-    document.querySelectorAll('[data-dl-zoom]').forEach((btn) =>
-      btn.classList.toggle('active', parseInt(btn.dataset.dlZoom, 10) === 14)
-    );
-    showToast('Zona grande: preseleccionado z11–14 (puedes cambiar a z15)');
+  if (z15Count > 3000) {
+    ['topo', 'sat', 'osm'].forEach((id) => { layerZoomSelects[id].value = '14'; });
+    showToast('Zona amplia: preseleccionado z14 (puedes cambiarlo por mapa)');
   }
 
   exitAreaSelectionMode();
@@ -2793,12 +2856,18 @@ function fitCurrentRoute() {
 }
 
 /* =========================================================================
-   7. DESCARGA OFFLINE + GESTIÓN DE ZONAS GUARDADAS (APTO PARA 100+ KM)
+   7. DESCARGA HÍBRIDA (BACKGROUND FETCH + COLA REANUDABLE + ZOOM POR MAPA)
    ========================================================================= */
 const layerCheckboxes = {
   topo: document.getElementById('chkLayerTopo'),
   sat: document.getElementById('chkLayerSat'),
   osm: document.getElementById('chkLayerOsm')
+};
+
+const layerZoomSelects = {
+  topo: document.getElementById('zoomLayerTopo'),
+  sat: document.getElementById('zoomLayerSat'),
+  osm: document.getElementById('zoomLayerOsm')
 };
 
 const layerCards = {
@@ -2812,6 +2881,36 @@ const layerBadges = {
   sat: document.getElementById('badgeLayerSat'),
   osm: document.getElementById('badgeLayerOsm')
 };
+
+const chkBgFetch = document.getElementById('chkBgFetch');
+const bgFetchHint = document.getElementById('bgFetchHint');
+const offlineJobDot = document.getElementById('offlineJobDot');
+const activeJobBox = document.getElementById('activeJobBox');
+const activeJobTitle = document.getElementById('activeJobTitle');
+const activeJobSub = document.getElementById('activeJobSub');
+const activeJobProgressWrap = document.getElementById('activeJobProgressWrap');
+const activeJobProgressFill = document.getElementById('activeJobProgressFill');
+const btnResumeJob = document.getElementById('btnResumeJob');
+const btnDiscardJob = document.getElementById('btnDiscardJob');
+
+function isBgFetchSupported() {
+  return 'serviceWorker' in navigator && 'BackgroundFetchManager' in self;
+}
+
+if (!isBgFetchSupported()) {
+  chkBgFetch.checked = false;
+  chkBgFetch.disabled = true;
+  bgFetchHint.textContent = 'No disponible en este navegador (usa pantalla activa + cola reanudable)';
+}
+
+// Inicializar casilla marcada según la capa activa al arrancar
+['topo', 'sat', 'osm'].forEach((id) => {
+  layerCheckboxes[id].checked = id === activeLayerId;
+});
+
+function getLayerZoom(id) {
+  return parseInt(layerZoomSelects[id].value, 10) || 14;
+}
 
 function latLonToTile(lat, lon, z) {
   const n = 2 ** z;
@@ -2971,20 +3070,115 @@ document.getElementById('btnToggleZonesModal').addEventListener('click', () => {
   layerCheckboxes[id].addEventListener('change', () => {
     if (!downloadController) refreshOfflineModalInfo();
   });
-});
-
-document.querySelectorAll('[data-dl-zoom]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    if (downloadController) return;
-    downloadMaxZoom = parseInt(btn.dataset.dlZoom, 10);
-    document.querySelectorAll('[data-dl-zoom]').forEach((b) =>
-      b.classList.toggle('active', parseInt(b.dataset.dlZoom, 10) === downloadMaxZoom)
-    );
-    refreshOfflineModalInfo();
+  layerZoomSelects[id].addEventListener('change', () => {
+    if (!downloadController) refreshOfflineModalInfo();
   });
 });
 
+/* --- Monitoreo de trabajos en segundo plano y cola reanudable --- */
+function attachBgFetchProgress(bgReg, jobName) {
+  activeBgFetchReg = bgReg;
+  const update = () => {
+    const dl = bgReg.downloaded || 0;
+    const tot = bgReg.downloadTotal || 0;
+    const pct = tot > 0 ? Math.min(99, Math.round((dl / tot) * 100)) : 0;
+    const dlMB = (dl / (1024 * 1024)).toFixed(1);
+    const totMB = (tot / (1024 * 1024)).toFixed(1);
+
+    activeJobBox.classList.remove('hidden');
+    activeJobBox.classList.add('running');
+    activeJobTitle.textContent = `2º plano: ${jobName}`;
+    activeJobSub.textContent = tot > 0 ? `${dlMB} / ${totMB} MB (${pct}%)` : `${dlMB} MB`;
+    activeJobProgressWrap.classList.add('visible');
+    activeJobProgressFill.style.width = `${pct}%`;
+    btnResumeJob.classList.add('hidden');
+    btnDiscardJob.textContent = 'Cancelar 2º plano';
+    offlineJobDot.classList.remove('hidden');
+  };
+
+  bgReg.onprogress = update;
+  update();
+}
+
+async function syncActiveJobsUI() {
+  const jobs = (await idbGetAll('download_jobs')).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  activeBgFetchReg = null;
+  currentPendingJob = null;
+
+  // 1. Verificar si hay una descarga activa en Background Fetch
+  if (isBgFetchSupported()) {
+    try {
+      const swReg = await navigator.serviceWorker.ready;
+      const bgIds = await swReg.backgroundFetch.getIds();
+      if (bgIds.length > 0) {
+        const bgReg = await swReg.backgroundFetch.get(bgIds[0]);
+        if (bgReg && bgReg.result === '') {
+          const matchingJob = jobs.find((j) => j.id === bgReg.id);
+          currentPendingJob = matchingJob || { id: bgReg.id, name: 'Mapa offline' };
+          attachBgFetchProgress(bgReg, currentPendingJob.name);
+          return;
+        }
+      }
+    } catch (err) {
+      console.warn('No se pudo consultar BackgroundFetch:', err);
+    }
+  }
+
+  // 2. Si no hay 2º plano activo, revisar si hay un trabajo pausado/incompleto en IndexedDB
+  if (jobs.length > 0 && !downloadController) {
+    const job = jobs[0];
+    currentPendingJob = job;
+    const rem = (job.tasks || []).length;
+    if (rem === 0) {
+      await idbDelete('download_jobs', job.id);
+      currentPendingJob = null;
+    } else {
+      activeJobBox.classList.remove('hidden');
+      activeJobBox.classList.remove('running');
+      activeJobTitle.textContent =
+        job.status === 'incomplete' ? `Incompleto: ${job.name}` : `Pausado: ${job.name}`;
+      activeJobSub.textContent = `Faltan ${rem} tiles`;
+      activeJobProgressWrap.classList.remove('visible');
+      btnResumeJob.classList.remove('hidden');
+      btnResumeJob.textContent = `▶ Completar (${rem} tiles)`;
+      btnDiscardJob.textContent = 'Descartar';
+      offlineJobDot.classList.remove('hidden');
+      return;
+    }
+  }
+
+  // 3. Sin trabajos activos ni pendientes
+  activeJobBox.classList.add('hidden');
+  offlineJobDot.classList.toggle('hidden', !downloadController);
+}
+
+// Escuchar finalización de Background Fetch desde el Service Worker
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', async (event) => {
+    const data = event.data || {};
+    if (data.type === 'BG_FETCH_FINISHED') {
+      activeBgFetchReg = null;
+      await loadAllVectorsFromIDB();
+      await syncActiveJobsUI();
+      await refreshOfflineModalInfo();
+      leafletLayers[activeLayerId].redraw();
+      if (data.missingCount === 0) {
+        showToast(`"${data.name}" listo 100% offline`);
+      } else {
+        showToast(`"${data.name}": faltan ${data.missingCount} tiles (toca Reanudar)`);
+      }
+    } else if (data.type === 'BG_FETCH_ABORTED') {
+      activeBgFetchReg = null;
+      await syncActiveJobsUI();
+      await refreshOfflineModalInfo();
+      showToast('Descarga en 2º plano cancelada');
+    }
+  });
+}
+
 async function refreshOfflineModalInfo() {
+  await syncActiveJobsUI();
+
   const area = getDownloadTargetArea();
   const selectedLayers = getSelectedDownloadLayers();
   const stats = await getTilesCacheStats();
@@ -3006,13 +3200,13 @@ async function refreshOfflineModalInfo() {
       badge.textContent = `✓ ${mb} MB`;
       badge.classList.add('saved');
     } else {
-      badge.textContent = 'Sin descargar';
+      badge.textContent = '0 MB';
       badge.classList.remove('saved');
     }
   });
 
   document.getElementById('offExtrasStatus').innerHTML =
-    `Incluye automático: <strong>Altimetría DEM</strong> (${stats.byLayer.dem.count}) · <strong>Vías</strong> (${osmTrails.length}) · <strong>Ríos</strong> (${osmWater.length}) · <strong>Campings/Agua</strong> (${osmPois.length})`;
+    `Incluye automático: <strong>DEM</strong> (${stats.byLayer.dem.count}) · <strong>Vías</strong> (${osmTrails.length}) · <strong>Ríos</strong> (${osmWater.length}) · <strong>Campings</strong> (${osmPois.length})`;
 
   const totalMB = (stats.bytes / (1024 * 1024)).toFixed(1);
   const btnPersist = document.getElementById('btnRequestPersist');
@@ -3028,27 +3222,32 @@ async function refreshOfflineModalInfo() {
   const btnStart = document.getElementById('btnStartDownload');
   let sizeWarning = '';
 
-  if (!area.ok) {
+  if (activeBgFetchReg) {
+    btnStart.disabled = true;
+    btnStart.textContent = 'Espera a que termine el 2º plano';
+  } else if (!area.ok) {
     btnStart.disabled = true;
     btnStart.textContent = 'Elige un área en el mapa arriba';
   } else if (selectedLayers.length === 0) {
     btnStart.disabled = true;
     btnStart.textContent = 'Marca al menos un mapa arriba';
   } else {
-    const baseTiles = area.getTiles(11, downloadMaxZoom);
     const demTiles = area.getTiles(DEM_ZOOM, DEM_ZOOM);
     let estKB = demTiles.length * 35 + 600;
+    const summaryParts = [];
+
     selectedLayers.forEach((id) => {
-      estKB += baseTiles.length * TILE_LAYERS_CONFIG[id].avgKB;
+      const zMax = getLayerZoom(id);
+      const count = area.getTiles(11, zMax).length;
+      estKB += count * TILE_LAYERS_CONFIG[id].avgKB;
+      summaryParts.push(`${TILE_LAYERS_CONFIG[id].shortName} z${zMax}`);
     });
+
     const estMBNum = estKB / 1024;
     const estMB = estMBNum.toFixed(1);
-    const names = selectedLayers.map((id) => TILE_LAYERS_CONFIG[id].shortName).join(' + ');
     btnStart.disabled = false;
-    btnStart.textContent = `Descargar ${names} (~${estMB} MB)`;
-    if (estMBNum > 150) {
-      sizeWarning = ' · Descarga grande: usa Wi-Fi';
-    }
+    btnStart.textContent = `Descargar ${summaryParts.join(' + ')} (~${estMB} MB)`;
+    if (estMBNum > 150) sizeWarning = ' · Descarga grande: usa Wi-Fi';
   }
 
   document.getElementById('offStorageLine').textContent =
@@ -3072,15 +3271,22 @@ async function renderZonesList() {
   savedZones.forEach((z) => {
     const item = document.createElement('div');
     item.className = 'route-item';
-    const layersTxt = (z.layers || []).map((id) => TILE_LAYERS_CONFIG[id]?.shortName || id).join(' + ');
+    const layersTxt = (z.layers || [])
+      .map((id) => {
+        const name = TILE_LAYERS_CONFIG[id]?.shortName || id;
+        const zVal = z.layerZooms ? z.layerZooms[id] : z.maxZoom;
+        return zVal ? `${name} z${zVal}` : name;
+      })
+      .join(' + ');
     const mb = ((z.bytes || 0) / (1024 * 1024)).toFixed(1);
     const dt = new Date(z.createdAt || Date.now());
     const dateTxt = `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}`;
+    const incTxt = z.incompleteCount > 0 ? ` · ⚠ Faltan ${z.incompleteCount}` : '';
 
     item.innerHTML = `
       <div class="route-item-info">
         <div class="route-item-name">${escapeHtml(z.name)}</div>
-        <div class="route-item-meta">${escapeHtml(layersTxt)} · z11–${z.maxZoom || 15} · ${mb} MB · ${dateTxt}</div>
+        <div class="route-item-meta">${escapeHtml(layersTxt)} · ${mb} MB · ${dateTxt}${incTxt}</div>
       </div>
       <div class="route-item-btns">
         <button class="btn-small-act primary" title="Ver zona en el mapa">🔍</button>
@@ -3137,6 +3343,139 @@ async function renderZonesList() {
   });
 }
 
+/* --- Ejecución en Primer Plano con Wake Lock + Checkpoints reanudables --- */
+async function runForegroundJob(job) {
+  const tasks = job.tasks || [];
+  const total = tasks.length;
+  if (total === 0) {
+    await idbDelete('download_jobs', job.id);
+    await refreshOfflineModalInfo();
+    return;
+  }
+
+  const btnStart = document.getElementById('btnStartDownload');
+  const btnCancel = document.getElementById('btnCancelDownload');
+  const barWrap = document.getElementById('dlProgressWrap');
+  const barFill = document.getElementById('dlProgressFill');
+  const statusTxt = document.getElementById('dlStatusText');
+
+  activeJobBox.classList.add('hidden');
+  btnStart.classList.add('hidden');
+  btnCancel.classList.remove('hidden');
+  barWrap.classList.add('visible');
+  statusTxt.classList.remove('hidden');
+  barFill.style.width = '0%';
+  offlineJobDot.classList.remove('hidden');
+
+  await acquireWakeLock();
+  downloadController = new AbortController();
+
+  let doneCount = 0;
+  let downloadedBytes = 0;
+  const completedKeys = new Set();
+  const failedTasks = [];
+
+  const CONCURRENCY = 3;
+  let pointer = 0;
+
+  async function saveCheckpoint() {
+    const remaining = tasks.filter((t) => !completedKeys.has(t.key));
+    job.tasks = remaining;
+    job.savedBytes = (job.savedBytes || 0) + downloadedBytes;
+    job.updatedAt = Date.now();
+    await idbPut('download_jobs', job);
+  }
+
+  async function worker() {
+    while (pointer < total && !downloadController.signal.aborted) {
+      const item = tasks[pointer++];
+      try {
+        const existing = await idbGet('tiles', item.key);
+        if (existing) {
+          completedKeys.add(item.key);
+        } else {
+          const blob = await fetchTileWithRetry(item.url, downloadController.signal, 2);
+          downloadedBytes += blob.size;
+          await idbPut('tiles', { key: item.key, layerId: item.layerId, blob, size: blob.size });
+          completedKeys.add(item.key);
+          await new Promise((r) => setTimeout(r, 65));
+        }
+      } catch (err) {
+        if (downloadController.signal.aborted) break;
+        failedTasks.push(item);
+      }
+
+      doneCount++;
+      const pct = Math.round((doneCount / total) * 100);
+      barFill.style.width = pct + '%';
+      const dlMB = (downloadedBytes / (1024 * 1024)).toFixed(2);
+      statusTxt.textContent = `${item.label}: ${doneCount}/${total} (${pct}%) · +${dlMB} MB`;
+
+      // Checkpoint cada 30 cuadrantes para poder reanudar si se cierra Chrome
+      if (doneCount % 30 === 0) {
+        saveCheckpoint().catch(() => {});
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()));
+
+  const aborted = downloadController.signal.aborted;
+  downloadController = null;
+  await releaseWakeLock();
+
+  const remainingTasks = tasks.filter((t) => !completedKeys.has(t.key));
+
+  // Actualizar registro de zona
+  if (job.zoneRecord) {
+    const curZone = (await idbGet('offline_zones', job.zoneRecord.id)) || job.zoneRecord;
+    curZone.bytes = (curZone.bytes || job.existingBytes || 0) + downloadedBytes;
+    curZone.incompleteCount = remainingTasks.length;
+    curZone.updatedAt = Date.now();
+    await idbPut('offline_zones', curZone);
+  }
+
+  if (remainingTasks.length === 0) {
+    await idbDelete('download_jobs', job.id);
+    statusTxt.textContent = `"${job.name}" listo 100% offline.`;
+    showToast(`"${job.name}" listo offline`);
+  } else {
+    job.tasks = remainingTasks;
+    job.status = aborted ? 'paused' : 'incomplete';
+    job.updatedAt = Date.now();
+    await idbPut('download_jobs', job);
+    statusTxt.textContent = aborted
+      ? `Pausado. Faltan ${remainingTasks.length} tiles (puedes reanudar luego).`
+      : `Completado parcialmente: faltan ${remainingTasks.length} tiles por límite de red.`;
+    showToast(aborted ? 'Descarga pausada' : `Faltan ${remainingTasks.length} tiles`);
+  }
+
+  btnStart.classList.remove('hidden');
+  btnCancel.classList.add('hidden');
+  await loadAllVectorsFromIDB();
+  await refreshOfflineModalInfo();
+  leafletLayers[activeLayerId].redraw();
+}
+
+/* --- Lanzamiento de Background Fetch en Android --- */
+async function launchBackgroundFetchJob(job) {
+  const swReg = await navigator.serviceWorker.ready;
+  const urls = job.tasks.map((t) => t.url);
+  const estBytes = job.tasks.reduce((acc, t) => {
+    const kb = t.layerId === 'dem' ? 35 : (TILE_LAYERS_CONFIG[t.layerId]?.avgKB || 28);
+    return acc + kb * 1024;
+  }, 0);
+
+  const bgReg = await swReg.backgroundFetch.fetch(job.id, urls, {
+    title: `TopoGPX: ${job.name} (${urls.length} tiles)`,
+    icons: [{ src: './icon.svg', sizes: '192x192', type: 'image/svg+xml' }],
+    downloadTotal: estBytes
+  });
+
+  attachBgFetchProgress(bgReg, job.name);
+  showToast('Descargando en 2º plano · Puedes bloquear el celular');
+}
+
 document.getElementById('btnRequestPersist').addEventListener('click', async () => {
   await ensurePersistentStorage(false);
   await refreshOfflineModalInfo();
@@ -3154,137 +3493,153 @@ document.getElementById('btnStartDownload').addEventListener('click', async () =
 
   await ensurePersistentStorage(true);
 
-  const baseCoords = area.getTiles(11, downloadMaxZoom);
-  const demCoords = area.getTiles(DEM_ZOOM, DEM_ZOOM);
+  const btnStart = document.getElementById('btnStartDownload');
+  const statusTxt = document.getElementById('dlStatusText');
+  btnStart.disabled = true;
+  statusTxt.classList.remove('hidden');
+  statusTxt.textContent = 'Preparando cuadrantes y descargando senderos/ríos/campings...';
 
-  const tasks = [];
-  const zoneTileKeys = [];
+  // 1. Descargar vectores OSM primero (Overpass usa POST, no compatible con BackgroundFetch)
+  try {
+    const bb = area.bbox;
+    await fetchOsmVectorsForBbox(bb.south, bb.west, bb.north, bb.east, null, (cur, tot) => {
+      statusTxt.textContent =
+        tot > 1
+          ? `Descargando vectores OSM (bloque ${cur}/${tot})...`
+          : 'Descargando senderos, calles, ríos y campings...';
+    });
+  } catch (err) {
+    console.warn('Vectores OSM omitidos:', err);
+  }
+
+  // 2. Armar lista única de tiles según el zoom elegido por cada mapa + DEM z12
+  const taskMap = new Map();
+  const layerZooms = {};
 
   selectedLayers.forEach((layerId) => {
+    const zMax = getLayerZoom(layerId);
+    layerZooms[layerId] = zMax;
     const label = TILE_LAYERS_CONFIG[layerId].shortName;
-    baseCoords.forEach((t) => {
+    const coords = area.getTiles(11, zMax);
+    for (let i = 0; i < coords.length; i++) {
+      const t = coords[i];
       const key = `${layerId}/${t.z}/${t.x}/${t.y}`;
-      zoneTileKeys.push(key);
-      tasks.push({ layerId, label, key, url: buildTileUrl(layerId, t.z, t.x, t.y) });
-    });
-  });
-
-  demCoords.forEach((t) => {
-    const key = `dem/${t.z}/${t.x}/${t.y}`;
-    zoneTileKeys.push(key);
-    tasks.push({ layerId: 'dem', label: 'Altimetría DEM', key, url: buildDemTileUrl(t.z, t.x, t.y) });
-  });
-
-  const total = tasks.length;
-  const btnStart = document.getElementById('btnStartDownload');
-  const btnCancel = document.getElementById('btnCancelDownload');
-  const barWrap = document.getElementById('dlProgressWrap');
-  const barFill = document.getElementById('dlProgressFill');
-  const statusTxt = document.getElementById('dlStatusText');
-
-  btnStart.classList.add('hidden');
-  btnCancel.classList.remove('hidden');
-  barWrap.classList.add('visible');
-  statusTxt.classList.remove('hidden');
-  barFill.style.width = '0%';
-
-  downloadController = new AbortController();
-  let doneCount = 0;
-  let zoneTotalBytes = 0;
-  let downloadedBytes = 0;
-  let failed = 0;
-
-  const CONCURRENCY = 3;
-  let pointer = 0;
-
-  async function worker() {
-    while (pointer < total && !downloadController.signal.aborted) {
-      const item = tasks[pointer++];
-      try {
-        const existing = await idbGet('tiles', item.key);
-        if (existing) {
-          zoneTotalBytes += existing.size || (existing.blob ? existing.blob.size : 0);
-        } else {
-          const blob = await fetchTileWithRetry(item.url, downloadController.signal, 2);
-          downloadedBytes += blob.size;
-          zoneTotalBytes += blob.size;
-          await idbPut('tiles', { key: item.key, layerId: item.layerId, blob, size: blob.size });
-          await new Promise((r) => setTimeout(r, 65));
-        }
-      } catch (err) {
-        if (downloadController.signal.aborted) break;
-        failed++;
+      if (!taskMap.has(key)) {
+        taskMap.set(key, { layerId, label, key, url: buildTileUrl(layerId, t.z, t.x, t.y) });
       }
+    }
+  });
 
-      doneCount++;
-      const pct = Math.round((doneCount / total) * 100);
-      barFill.style.width = pct + '%';
-      const dlMB = (downloadedBytes / (1024 * 1024)).toFixed(2);
-      statusTxt.textContent = `${item.label}: ${doneCount}/${total} (${pct}%) · +${dlMB} MB`;
+  const demCoords = area.getTiles(DEM_ZOOM, DEM_ZOOM);
+  for (let i = 0; i < demCoords.length; i++) {
+    const t = demCoords[i];
+    const key = `dem/${t.z}/${t.x}/${t.y}`;
+    if (!taskMap.has(key)) {
+      taskMap.set(key, { layerId: 'dem', label: 'Altimetría DEM', key, url: buildDemTileUrl(t.z, t.x, t.y) });
     }
   }
 
-  await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()));
+  const allTasks = Array.from(taskMap.values());
+  const allKeys = allTasks.map((t) => t.key);
 
-  let vecMsg = '';
-  if (!downloadController.signal.aborted) {
-    statusTxt.textContent = 'Descargando senderos, calles, ríos y campings...';
-    try {
-      const bb = area.bbox;
-      const v = await fetchOsmVectorsForBbox(
-        bb.south,
-        bb.west,
-        bb.north,
-        bb.east,
-        downloadController.signal,
-        (cur, tot) => {
-          statusTxt.textContent =
-            tot > 1
-              ? `Descargando vectores OSM (bloque ${cur}/${tot})...`
-              : 'Descargando senderos, calles, ríos y campings...';
-        }
-      );
-      vecMsg = ` · ${v.ways} vías, ${v.water} ríos, ${v.pois} campings/agua`;
-    } catch (err) {
-      if (!downloadController.signal.aborted) vecMsg = ' (vectores pendientes)';
-    }
+  // 3. Filtrar tiles que ya existen en IndexedDB para no repetir descargas
+  const { existingKeys, existingBytes } = await getExistingTileInfo(allKeys);
+  const pendingTasks = allTasks.filter((t) => !existingKeys.has(t.key));
 
-    const typedName = document.getElementById('offZoneNameInput').value.trim();
-    const zoneRecord = {
-      id: 'zone_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-      name: typedName || area.defaultName || 'Zona offline',
-      bbox: area.bbox,
-      layers: selectedLayers,
-      maxZoom: downloadMaxZoom,
-      tileKeys: zoneTileKeys,
-      tileCount: zoneTileKeys.length,
-      bytes: zoneTotalBytes,
-      createdAt: Date.now()
-    };
-    await idbPut('offline_zones', zoneRecord);
+  const typedName = document.getElementById('offZoneNameInput').value.trim();
+  const zoneName = typedName || area.defaultName || 'Zona offline';
+  const maxZoomAny = Math.max(...Object.values(layerZooms));
+
+  const zoneRecord = {
+    id: 'zone_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+    name: zoneName,
+    bbox: area.bbox,
+    layers: selectedLayers,
+    layerZooms,
+    maxZoom: maxZoomAny,
+    tileKeys: allKeys,
+    tileCount: allKeys.length,
+    bytes: existingBytes,
+    incompleteCount: pendingTasks.length,
+    createdAt: Date.now()
+  };
+
+  await idbPut('offline_zones', zoneRecord);
+  document.getElementById('offZoneNameInput').value = '';
+  customDownloadArea = null;
+
+  if (pendingTasks.length === 0) {
     await loadAllVectorsFromIDB();
+    await refreshOfflineModalInfo();
+    statusTxt.textContent = 'Todos los cuadrantes de esta zona ya estaban guardados.';
+    showToast('Zona guardada (ya en caché)');
+    return;
   }
 
-  const aborted = downloadController.signal.aborted;
-  downloadController = null;
-  btnStart.classList.remove('hidden');
-  btnCancel.classList.add('hidden');
+  const job = {
+    id: 'job_' + Date.now(),
+    name: zoneName,
+    tasks: pendingTasks,
+    zoneRecord,
+    existingBytes,
+    savedBytes: 0,
+    status: 'running',
+    createdAt: Date.now(),
+    updatedAt: Date.now()
+  };
 
+  await idbPut('download_jobs', job);
+
+  // 4. Modo híbrido: intentar Background Fetch si está activado y soportado
+  if (chkBgFetch.checked && isBgFetchSupported()) {
+    try {
+      await launchBackgroundFetchJob(job);
+      statusTxt.textContent = 'Descarga enviada a segundo plano (revisa la notificación de Android).';
+      await loadAllVectorsFromIDB();
+      await refreshOfflineModalInfo();
+      return;
+    } catch (err) {
+      console.warn('BackgroundFetch no disponible o rechazado, pasando a primer plano:', err);
+      showToast('Usando descarga en pantalla activa (Wake Lock)');
+    }
+  }
+
+  // 5. Fallback / Modo primer plano con Wake Lock + cola reanudable
+  await runForegroundJob(job);
+});
+
+btnResumeJob.addEventListener('click', async () => {
+  if (!currentPendingJob || downloadController || activeBgFetchReg) return;
+  if (!navigator.onLine) {
+    showToast('Necesitas conexión para completar los tiles faltantes.');
+    return;
+  }
+
+  const job = await idbGet('download_jobs', currentPendingJob.id);
+  if (!job || !job.tasks || job.tasks.length === 0) {
+    await syncActiveJobsUI();
+    return;
+  }
+
+  // Para completar tiles faltantes (ej. rechazados por 429 en 2º plano), usar primer plano regulado
+  showToast(`Completando ${job.tasks.length} tiles (pantalla activa)...`);
+  await runForegroundJob(job);
+});
+
+btnDiscardJob.addEventListener('click', async () => {
+  if (activeBgFetchReg) {
+    try {
+      await activeBgFetchReg.abort();
+    } catch {}
+    activeBgFetchReg = null;
+  }
+  if (currentPendingJob) {
+    await idbDelete('download_jobs', currentPendingJob.id);
+    currentPendingJob = null;
+  }
+  await syncActiveJobsUI();
   await refreshOfflineModalInfo();
-
-  if (aborted) {
-    statusTxt.textContent = 'Descarga pausada. Lo ya bajado quedó en caché.';
-    showToast('Descarga pausada');
-  } else {
-    const names = selectedLayers.map((id) => TILE_LAYERS_CONFIG[id].shortName).join(' + ');
-    statusTxt.textContent = failed > 0
-      ? `Guardado: ${names}${vecMsg} (${failed} tiles omitidos).`
-      : `Zona guardada: ${names}${vecMsg}.`;
-    document.getElementById('offZoneNameInput').value = '';
-    customDownloadArea = null;
-    showToast('Zona offline guardada');
-    if (selectedLayers.includes(activeLayerId)) leafletLayers[activeLayerId].redraw();
-  }
+  showToast('Cola de descarga descartada');
 });
 
 document.getElementById('btnCancelDownload').addEventListener('click', () => {
@@ -3293,12 +3648,20 @@ document.getElementById('btnCancelDownload').addEventListener('click', () => {
 
 document.getElementById('btnClearAllOffline').addEventListener('click', async () => {
   if (!confirm('¿Borrar TODOS los mapas, zonas, altimetría, senderos, ríos y campings descargados? Tus rutas GPX NO se borrarán.')) return;
+
+  if (activeBgFetchReg) {
+    try { await activeBgFetchReg.abort(); } catch {}
+    activeBgFetchReg = null;
+  }
+  if (downloadController) downloadController.abort();
+
   await Promise.all([
     idbClear('tiles'),
     idbClear('osm_trails'),
     idbClear('osm_water'),
     idbClear('osm_pois'),
-    idbClear('offline_zones')
+    idbClear('offline_zones'),
+    idbClear('download_jobs')
   ]);
   await loadAllVectorsFromIDB();
   document.getElementById('dlProgressFill').style.width = '0%';
@@ -3466,7 +3829,7 @@ btnGps.addEventListener('click', () => {
 });
 
 /* =========================================================================
-   9. CARGA DE ARCHIVOS GPX Y GESTOR DE RUTAS GUARDADAS (CON RENOMBRADO)
+   9. CARGA DE ARCHIVOS GPX Y GESTOR DE RUTAS GUARDADAS
    ========================================================================= */
 const gpxInput = document.getElementById('gpxInput');
 
@@ -3626,11 +3989,6 @@ document.getElementById('btnOpenRoutes').addEventListener('click', async () => {
 });
 
 document.getElementById('btnOfflineModal').addEventListener('click', async () => {
-  if (!downloadController) {
-    ['topo', 'sat', 'osm'].forEach((id) => {
-      layerCheckboxes[id].checked = id === activeLayerId;
-    });
-  }
   setOfflineModalTab('download');
   await refreshOfflineModalInfo();
   openModal('offlineModal');
@@ -3683,8 +4041,10 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+// Arranque: restaurar vectores, zonas, trabajos pendientes y última ruta
 (async function boot() {
   await loadAllVectorsFromIDB();
+  await syncActiveJobsUI();
   const lastId = localStorage.getItem('topogpx_last_route');
   if (lastId) {
     const saved = await idbGet('routes', lastId);
