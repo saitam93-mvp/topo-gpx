@@ -1,8 +1,10 @@
-const CACHE_NAME = 'topogpx-shell-v8';
+const CACHE_NAME = 'topogpx-shell-v9';
 
 const PRECACHE_URLS = [
   './',
   './index.html',
+  './styles.css',
+  './app.js',
   './manifest.json',
   './icon.svg',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
