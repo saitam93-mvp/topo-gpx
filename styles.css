@@ -85,7 +85,19 @@ html, body {
 
 .hidden { display: none !important; }
 
-/* Marco visual para elegir área offline (deja pasar toques al mapa) */
+/* Punto indicador sobre el botón de descarga cuando hay un trabajo activo/pendiente */
+.icon-badge {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--surface);
+}
+
+/* Marco visual para elegir área offline */
 .area-overlay {
   position: fixed;
   inset: 0;
@@ -241,7 +253,7 @@ html, body {
 
 .text-input:focus { border-color: var(--primary); }
 
-/* Barras flotantes inferiores (Dibujo y Selección de Área) */
+/* Barras flotantes inferiores */
 .floating-bar {
   position: fixed;
   left: max(12px, env(safe-area-inset-left));
@@ -427,7 +439,6 @@ html, body {
 
 .pop-divider { height: 1px; background: var(--border); margin: 0; }
 
-/* Grid de capas vectoriales destacadas */
 .overlay-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -794,12 +805,33 @@ html, body {
   white-space: nowrap;
 }
 
-/* Modal Offline: Pestañas, selector de área y gestión de zonas */
-.modal-tab-body {
+/* Modal Offline: Trabajo activo/reanudable, zoom por mapa y segundo plano */
+.modal-tab-body { display: flex; flex-direction: column; gap: 9px; }
+
+.job-banner {
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: var(--warn-bg);
+  border: 1px solid rgba(245, 158, 11, 0.45);
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 7px;
 }
+
+.job-banner.running {
+  background: rgba(37, 99, 235, 0.12);
+  border-color: rgba(37, 99, 235, 0.4);
+}
+
+.job-banner-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.job-banner-actions { display: flex; gap: 6px; }
 
 .dl-area-box {
   padding: 10px 12px;
@@ -819,10 +851,7 @@ html, body {
   font-size: 12.5px;
 }
 
-.dl-area-btns {
-  display: flex;
-  gap: 6px;
-}
+.dl-area-btns { display: flex; gap: 6px; }
 
 .btn-mini-primary {
   flex: 1;
@@ -854,12 +883,12 @@ html, body {
 .dl-card {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 9px 11px;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
   border-radius: 13px;
   border: 1px solid var(--border);
   background: var(--surface-alt);
-  cursor: pointer;
 }
 
 .dl-card.checked {
@@ -867,7 +896,16 @@ html, body {
   background: rgba(20, 184, 166, 0.08);
 }
 
-.dl-card input[type="checkbox"] {
+.dl-card-check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.dl-card-check input[type="checkbox"] {
   width: 19px;
   height: 19px;
   margin: 0;
@@ -877,13 +915,32 @@ html, body {
 
 .dl-card-main { flex: 1; min-width: 0; }
 .dl-card-title { font-size: 13px; font-weight: 800; line-height: 1.2; }
-.dl-card-sub { font-size: 11px; color: var(--text-muted); margin-top: 1px; }
+.dl-card-sub { font-size: 10.5px; color: var(--text-muted); margin-top: 1px; }
+
+.dl-card-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.dl-zoom-select {
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
 
 .dl-status-badge {
   flex-shrink: 0;
-  padding: 4px 8px;
+  padding: 4px 7px;
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 700;
   background: var(--border);
   color: var(--text-muted);
@@ -891,6 +948,35 @@ html, body {
 }
 
 .dl-status-badge.saved { background: var(--ok-bg); color: var(--ok-text); }
+
+.bg-check-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bg-check-row input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--primary);
+  flex-shrink: 0;
+}
+
+.bg-check-row small {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
 
 .seg-group { display: grid; gap: 6px; }
 .seg-group.cols-2 { grid-template-columns: repeat(2, 1fr); }
@@ -1104,7 +1190,6 @@ html, body {
   .top-bar { top: max(8px, env(safe-area-inset-top)); gap: 6px; }
   .btn-pill { height: 40px; font-size: 13px; }
   .btn-icon { width: 40px; }
-
   .area-overlay { padding: 54px 60px 124px; }
 
   .offline-badge {
