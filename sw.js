@@ -1,4 +1,4 @@
-const CACHE_NAME = 'topogpx-shell-v11';
+const CACHE_NAME = 'topogpx-shell-v12';
 const DB_NAME = 'TopoGPX_DB';
 const DB_VERSION = 4;
 
@@ -46,7 +46,8 @@ self.addEventListener('fetch', (event) => {
     url.hostname.includes('api.open-meteo.com') ||
     url.hostname.includes('overpass-api.de') ||
     url.hostname.includes('kumi.systems') ||
-    url.hostname.includes('maps.mail.ru')
+    url.hostname.includes('maps.mail.ru') ||
+    url.hostname.includes('brouter.de')
   ) {
     return;
   }
@@ -153,9 +154,7 @@ async function processBackgroundFetch(event) {
   const job = await swIdbGet(db, 'download_jobs', bgFetch.id);
 
   if (!job) {
-    try {
-      await event.updateUI({ title: 'TopoGPX: Descarga finalizada' });
-    } catch {}
+    try { await event.updateUI({ title: 'TopoGPX: Descarga finalizada' }); } catch {}
     return;
   }
 
@@ -171,7 +170,6 @@ async function processBackgroundFetch(event) {
     const records = await bgFetch.matchAll();
     const CHUNK_SIZE = 20;
 
-    // Procesar en lotes pequeños para evitar picos de RAM en Android
     for (let i = 0; i < records.length; i += CHUNK_SIZE) {
       const slice = records.slice(i, i + CHUNK_SIZE);
       const tileBatch = [];
@@ -193,9 +191,7 @@ async function processBackgroundFetch(event) {
               blob,
               size: blob.size
             });
-          } catch {
-            // Un cuadrante fallido no impide rescatar los demás
-          }
+          } catch {}
         })
       );
 
@@ -207,11 +203,9 @@ async function processBackgroundFetch(event) {
     console.warn('Error leyendo registros BackgroundFetch:', err);
   }
 
-  // Verificar qué cuadrantes siguen faltando en IndexedDB
   const existingKeys = new Set(await swIdbGetAllKeys(db, 'tiles'));
   const missingTasks = job.tasks.filter((t) => !existingKeys.has(t.key));
 
-  // Guardar o actualizar la zona offline
   if (job.zoneRecord) {
     const existingZone = await swIdbGet(db, 'offline_zones', job.zoneRecord.id);
     const prevBytes = existingZone ? (existingZone.bytes || 0) : (job.existingBytes || 0);
