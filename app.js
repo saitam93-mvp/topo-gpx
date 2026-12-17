@@ -1,5 +1,5 @@
 /* =========================================================================
-   TopoGPX Offline — v12
+   TopoGPX Offline — v13
    PWA instalable 100% offline para Android (Leaflet 1.9.4 + Chart.js 4.4.1)
    ========================================================================= */
 
@@ -139,10 +139,18 @@
     drawLayerGroup: null,
     drawBusy: false,
 
-    // Descarga offline y áreas
+    // Descarga offline y áreas (híbrido: corredor GPX / rectángulo arrastrable / polígono)
     areaPicking: false,
-    customAreaBbox: null,    // { south, west, north, east, name }
-    areaMode: 'bbox',        // 'route' | 'bbox'
+    areaPickShape: 'rect',   // 'rect' | 'poly'
+    areaLayerGroup: null,
+    areaRectLayer: null,
+    areaRectHandles: null,   // { nw, ne, se, sw, center }
+    areaDraftBbox: null,     // { south, west, north, east }
+    areaPolyVertices: [],    // [{ lat, lon, marker }]
+    areaPolyShape: null,
+    customAreaBbox: null,    // { south, west, north, east }
+    customAreaPolygon: null, // [[lat, lon], ...] o null
+    areaMode: 'bbox',        // 'route' | 'bbox' | 'poly'
     tileSizeMap: new Map(),  // key -> bytes (para cálculo instantáneo de MB)
     isDownloadingFg: false,
     downloadAborted: false,
@@ -160,8 +168,7 @@
   const dom = {
     map: $('map'),
     gpxInput: $('gpxInput'),
-    areaOverlay: $('areaOverlay'),
-    areaFrame: $('areaFrame'),
+
     btnOpenRoutes: $('btnOpenRoutes'),
     topRouteName: $('topRouteName'),
     btnOfflineModal: $('btnOfflineModal'),
@@ -179,10 +186,14 @@
     btnFitRoute: $('btnFitRoute'),
 
     areaBar: $('areaBar'),
+    btnAreaModeRect: $('btnAreaModeRect'),
+    btnAreaModePoly: $('btnAreaModePoly'),
+    btnAreaClearPoly: $('btnAreaClearPoly'),
     areaDimsText: $('areaDimsText'),
     areaHintText: $('areaHintText'),
     areaNameInput: $('areaNameInput'),
     btnAreaCancel: $('btnAreaCancel'),
+    btnAreaAux: $('btnAreaAux'),
     btnAreaConfirm: $('btnAreaConfirm'),
 
     drawBar: $('drawBar'),
@@ -613,6 +624,104 @@
     };
   }
 
+  function tileToLon(x, z) {
+    return (x / Math.pow(2, z)) * 360 - 180;
+  }
+
+  function tileToLat(y, z) {
+    const n = Math.PI - (2 * Math.PI * y) / Math.pow(2, z);
+    return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+  }
+
+  function tileToBbox(z, x, y) {
+    return {
+      north: tileToLat(y, z),
+      south: tileToLat(y + 1, z),
+      west: tileToLon(x, z),
+      east: tileToLon(x + 1, z)
+    };
+  }
+
+  function pointInPolygon(lat, lon, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const yi = poly[i][0], xi = poly[i][1];
+      const yj = poly[j][0], xj = poly[j][1];
+      const intersect =
+        ((yi > lat) !== (yj > lat)) &&
+        (lon < ((xj - xi) * (lat - yi)) / (yj - yi + 1e-15) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  function segmentsIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
+    const ccw = (p1x, p1y, p2x, p2y, p3x, p3y) =>
+      (p3y - p1y) * (p2x - p1x) > (p2y - p1y) * (p3x - p1x);
+    return (
+      ccw(ax, ay, cx, cy, dx, dy) !== ccw(bx, by, cx, cy, dx, dy) &&
+      ccw(ax, ay, bx, by, cx, cy) !== ccw(ax, ay, bx, by, dx, dy)
+    );
+  }
+
+  // Prueba exacta de intersección entre un rectángulo (tile o bloque Overpass) y un polígono
+  function rectIntersectsPolygon(rect, poly) {
+    if (!poly || poly.length < 3) return true;
+    const { south, west, north, east } = rect;
+
+    // 1) ¿Algún vértice del polígono cae dentro del rectángulo?
+    for (let i = 0; i < poly.length; i++) {
+      const lat = poly[i][0];
+      const lon = poly[i][1];
+      if (lat >= south && lat <= north && lon >= west && lon <= east) return true;
+    }
+
+    // 2) ¿Alguna esquina o el centro del rectángulo cae dentro del polígono?
+    const testPts = [
+      [south, west], [south, east], [north, east], [north, west],
+      [(south + north) / 2, (west + east) / 2]
+    ];
+    for (let i = 0; i < testPts.length; i++) {
+      if (pointInPolygon(testPts[i][0], testPts[i][1], poly)) return true;
+    }
+
+    // 3) ¿Alguna arista del polígono cruza alguno de los 4 bordes del rectángulo?
+    const rEdges = [
+      [west, south, east, south],
+      [east, south, east, north],
+      [east, north, west, north],
+      [west, north, west, south]
+    ];
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const ax = poly[j][1], ay = poly[j][0];
+      const bx = poly[i][1], by = poly[i][0];
+      for (let e = 0; e < 4; e++) {
+        const re = rEdges[e];
+        if (segmentsIntersect(ax, ay, bx, by, re[0], re[1], re[2], re[3])) return true;
+      }
+    }
+    return false;
+  }
+
+  function calcPolygonAreaKm2(poly) {
+    if (!poly || poly.length < 3) return 0;
+    let sumLat = 0;
+    for (let i = 0; i < poly.length; i++) sumLat += poly[i][0];
+    const meanLatRad = (sumLat / poly.length) * (Math.PI / 180);
+    const kmPerDegLat = 111.32;
+    const kmPerDegLon = 111.32 * Math.cos(meanLatRad);
+
+    let area = 0;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const x1 = poly[j][1] * kmPerDegLon;
+      const y1 = poly[j][0] * kmPerDegLat;
+      const x2 = poly[i][1] * kmPerDegLon;
+      const y2 = poly[i][0] * kmPerDegLat;
+      area += x1 * y2 - x2 * y1;
+    }
+    return Math.abs(area) / 2;
+  }
+
   function findNearestPointIdx(points, lat, lon) {
     let bestIdx = 0;
     let bestDist = Infinity;
@@ -981,11 +1090,9 @@
     state.poisLayer = L.layerGroup();
     state.routeMarkersGroup = L.layerGroup().addTo(state.map);
     state.drawLayerGroup = L.layerGroup().addTo(state.map);
+    state.areaLayerGroup = L.layerGroup().addTo(state.map);
 
     state.map.on('click', onMapClick);
-    state.map.on('move zoom', () => {
-      if (state.areaPicking) updateAreaFrameStats();
-    });
 
     updateLayerUI();
   }
@@ -2034,20 +2141,20 @@
 
     for (let i = 0; i < state.zonesData.length; i++) {
       const z = state.zonesData[i];
-      if (!z.bbox) continue;
-      const rect = L.rectangle(
-        [[z.bbox.south, z.bbox.west], [z.bbox.north, z.bbox.east]],
-        {
-          color: '#14b8a6',
-          weight: 2,
-          dashArray: '6, 5',
-          fillColor: '#14b8a6',
-          fillOpacity: 0.08,
-          interactive: true
-        }
-      );
-      rect.bindTooltip(z.name, { permanent: true, direction: 'center', className: 'zone-label' });
-      rect.addTo(state.zonesLayer);
+      if (!z.bbox && (!z.polygon || z.polygon.length < 3)) continue;
+      const style = {
+        color: '#14b8a6',
+        weight: 2.2,
+        dashArray: '6, 5',
+        fillColor: '#14b8a6',
+        fillOpacity: 0.1,
+        interactive: true
+      };
+      const shape = (Array.isArray(z.polygon) && z.polygon.length >= 3)
+        ? L.polygon(z.polygon, style)
+        : L.rectangle([[z.bbox.south, z.bbox.west], [z.bbox.north, z.bbox.east]], style);
+      shape.bindTooltip(z.name, { permanent: true, direction: 'center', className: 'zone-label' });
+      shape.addTo(state.zonesLayer);
     }
 
     if (!state.map.hasLayer(state.zonesLayer)) state.zonesLayer.addTo(state.map);
@@ -2218,7 +2325,10 @@
         );
       }
     } else {
-      const blocks = splitBboxIntoBlocks(areaSpec.bbox, 0.36);
+      const rawBlocks = splitBboxIntoBlocks(areaSpec.bbox, 0.36);
+      const blocks = (areaSpec.polygon && areaSpec.polygon.length >= 3)
+        ? rawBlocks.filter((b) => rectIntersectsPolygon(b, areaSpec.polygon))
+        : rawBlocks;
       for (const b of blocks) {
         const s = `${b.south.toFixed(4)},${b.west.toFixed(4)},${b.north.toFixed(4)},${b.east.toFixed(4)}`;
         queries.push(
@@ -2306,7 +2416,10 @@
       const chunks = sampleRouteAroundChunks(state.activeRoute.points, 1.6, 55);
       for (const polyStr of chunks) queries.push(buildFilter(`around:2500,${polyStr}`));
     } else {
-      const blocks = splitBboxIntoBlocks(areaSpec.bbox, 0.42);
+      const rawBlocks = splitBboxIntoBlocks(areaSpec.bbox, 0.42);
+      const blocks = (areaSpec.polygon && areaSpec.polygon.length >= 3)
+        ? rawBlocks.filter((b) => rectIntersectsPolygon(b, areaSpec.polygon))
+        : rawBlocks;
       for (const b of blocks) {
         queries.push(
           buildFilter(`${b.south.toFixed(4)},${b.west.toFixed(4)},${b.north.toFixed(4)},${b.east.toFixed(4)}`)
@@ -2765,6 +2878,10 @@
   }
 
   function onMapClick(e) {
+    if (state.areaPicking && state.areaPickShape === 'poly') {
+      addAreaPolyVertex(e.latlng.lat, e.latlng.lng);
+      return;
+    }
     if (state.drawMode) {
       addDrawVertex(e.latlng.lat, e.latlng.lng);
       return;
@@ -2773,58 +2890,322 @@
   }
 
   /* -----------------------------------------------------------------------
-     19. SELECCIÓN VISUAL DE ÁREA OFFLINE Y GENERADOR DE TILES (CORREDOR / BBOX)
+     19. SELECCIÓN HÍBRIDA DE ÁREA OFFLINE (RECTÁNGULO ARRASTRABLE / POLÍGONO)
      ----------------------------------------------------------------------- */
+  function createAreaHandleIcon(cls, html = '') {
+    return L.divIcon({
+      className: '',
+      html: `<div class="area-handle-wrap"><div class="${cls}">${html}</div></div>`,
+      iconSize: [38, 38],
+      iconAnchor: [19, 19]
+    });
+  }
+
+  function getDefaultViewportRectBbox() {
+    // Centrar un rectángulo cómodo dentro de la vista actual (evitando barras superior/inferior)
+    const b = state.map.getBounds();
+    const latSpan = b.getNorth() - b.getSouth();
+    const lonSpan = b.getEast() - b.getWest();
+    return {
+      south: b.getSouth() + latSpan * 0.27,
+      north: b.getNorth() - latSpan * 0.21,
+      west: b.getWest() + lonSpan * 0.16,
+      east: b.getEast() - lonSpan * 0.16
+    };
+  }
+
+  function clearAreaPickerLayers() {
+    state.areaLayerGroup.clearLayers();
+    state.areaRectLayer = null;
+    state.areaRectHandles = null;
+    state.areaPolyShape = null;
+    state.areaPolyVertices = [];
+  }
+
+  function buildInteractiveRect(bbox) {
+    clearAreaPickerLayers();
+    state.areaDraftBbox = { ...bbox };
+
+    const bounds = [[bbox.south, bbox.west], [bbox.north, bbox.east]];
+    state.areaRectLayer = L.rectangle(bounds, {
+      color: '#14b8a6',
+      weight: 3,
+      dashArray: '8, 6',
+      fillColor: '#14b8a6',
+      fillOpacity: 0.14,
+      interactive: false
+    }).addTo(state.areaLayerGroup);
+
+    const makeCorner = (cornerKey, lat, lon) => {
+      const m = L.marker([lat, lon], {
+        draggable: true,
+        icon: createAreaHandleIcon('area-handle-corner'),
+        zIndexOffset: 800
+      }).addTo(state.areaLayerGroup);
+
+      let opposite = null;
+      m.on('dragstart', () => {
+        const b = state.areaDraftBbox;
+        if (cornerKey === 'nw') opposite = { lat: b.south, lon: b.east };
+        else if (cornerKey === 'ne') opposite = { lat: b.south, lon: b.west };
+        else if (cornerKey === 'se') opposite = { lat: b.north, lon: b.west };
+        else opposite = { lat: b.north, lon: b.east };
+      });
+
+      m.on('drag', () => {
+        if (!opposite) return;
+        const pos = m.getLatLng();
+        const minDelta = 0.002;
+        let south = Math.min(pos.lat, opposite.lat);
+        let north = Math.max(pos.lat, opposite.lat);
+        let west = Math.min(pos.lng, opposite.lon);
+        let east = Math.max(pos.lng, opposite.lon);
+        if (north - south < minDelta) north = south + minDelta;
+        if (east - west < minDelta) east = west + minDelta;
+
+        state.areaDraftBbox = { south, west, north, east };
+        state.areaRectLayer.setBounds([[south, west], [north, east]]);
+        syncRectHandles(cornerKey);
+        updateAreaPickerUI();
+      });
+
+      m.on('dragend', () => {
+        syncRectHandles(null);
+        updateAreaPickerUI();
+      });
+
+      return m;
+    };
+
+    const midLat = (bbox.south + bbox.north) / 2;
+    const midLon = (bbox.west + bbox.east) / 2;
+    const centerMarker = L.marker([midLat, midLon], {
+      draggable: true,
+      icon: createAreaHandleIcon('area-handle-center', '✥'),
+      zIndexOffset: 790
+    }).addTo(state.areaLayerGroup);
+
+    let dragOrigBbox = null;
+    let dragOrigCenter = null;
+    centerMarker.on('dragstart', () => {
+      dragOrigBbox = { ...state.areaDraftBbox };
+      dragOrigCenter = centerMarker.getLatLng();
+    });
+    centerMarker.on('drag', () => {
+      if (!dragOrigBbox || !dragOrigCenter) return;
+      const cur = centerMarker.getLatLng();
+      const dLat = cur.lat - dragOrigCenter.lat;
+      const dLon = cur.lng - dragOrigCenter.lng;
+      state.areaDraftBbox = {
+        south: dragOrigBbox.south + dLat,
+        north: dragOrigBbox.north + dLat,
+        west: dragOrigBbox.west + dLon,
+        east: dragOrigBbox.east + dLon
+      };
+      const b = state.areaDraftBbox;
+      state.areaRectLayer.setBounds([[b.south, b.west], [b.north, b.east]]);
+      syncRectHandles('center');
+      updateAreaPickerUI();
+    });
+    centerMarker.on('dragend', () => {
+      syncRectHandles(null);
+      updateAreaPickerUI();
+    });
+
+    state.areaRectHandles = {
+      nw: makeCorner('nw', bbox.north, bbox.west),
+      ne: makeCorner('ne', bbox.north, bbox.east),
+      se: makeCorner('se', bbox.south, bbox.east),
+      sw: makeCorner('sw', bbox.south, bbox.west),
+      center: centerMarker
+    };
+  }
+
+  function syncRectHandles(skipKey = null) {
+    const h = state.areaRectHandles;
+    const b = state.areaDraftBbox;
+    if (!h || !b) return;
+    if (skipKey !== 'nw') h.nw.setLatLng([b.north, b.west]);
+    if (skipKey !== 'ne') h.ne.setLatLng([b.north, b.east]);
+    if (skipKey !== 'se') h.se.setLatLng([b.south, b.east]);
+    if (skipKey !== 'sw') h.sw.setLatLng([b.south, b.west]);
+    if (skipKey !== 'center') h.center.setLatLng([(b.south + b.north) / 2, (b.west + b.east) / 2]);
+  }
+
+  function addAreaPolyVertex(lat, lon) {
+    const idx = state.areaPolyVertices.length;
+    const marker = L.marker([lat, lon], {
+      draggable: true,
+      icon: createAreaHandleIcon('area-handle-poly', String(idx + 1)),
+      zIndexOffset: 800
+    }).addTo(state.areaLayerGroup);
+
+    const vObj = { lat, lon, marker };
+    state.areaPolyVertices.push(vObj);
+
+    marker.on('drag', () => {
+      const p = marker.getLatLng();
+      vObj.lat = p.lat;
+      vObj.lon = p.lng;
+      renderAreaPolyShape();
+      updateAreaPickerUI();
+    });
+
+    renderAreaPolyShape();
+    updateAreaPickerUI();
+  }
+
+  function undoAreaPolyVertex() {
+    if (state.areaPolyVertices.length === 0) return;
+    const popped = state.areaPolyVertices.pop();
+    state.areaLayerGroup.removeLayer(popped.marker);
+    renderAreaPolyShape();
+    updateAreaPickerUI();
+  }
+
+  function clearAreaPolyVertices() {
+    for (const v of state.areaPolyVertices) {
+      state.areaLayerGroup.removeLayer(v.marker);
+    }
+    state.areaPolyVertices = [];
+    renderAreaPolyShape();
+    updateAreaPickerUI();
+  }
+
+  function renderAreaPolyShape() {
+    if (state.areaPolyShape) {
+      state.areaLayerGroup.removeLayer(state.areaPolyShape);
+      state.areaPolyShape = null;
+    }
+    const coords = state.areaPolyVertices.map((v) => [v.lat, v.lon]);
+    if (coords.length === 2) {
+      state.areaPolyShape = L.polyline(coords, {
+        color: '#14b8a6',
+        weight: 3,
+        dashArray: '7, 5',
+        interactive: false
+      }).addTo(state.areaLayerGroup);
+    } else if (coords.length >= 3) {
+      state.areaPolyShape = L.polygon(coords, {
+        color: '#14b8a6',
+        weight: 3,
+        dashArray: '8, 6',
+        fillColor: '#14b8a6',
+        fillOpacity: 0.16,
+        interactive: false
+      }).addTo(state.areaLayerGroup);
+    }
+
+    state.areaPolyVertices.forEach((v, i) => {
+      v.marker.setIcon(createAreaHandleIcon('area-handle-poly', String(i + 1)));
+    });
+  }
+
+  function setAreaPickShape(shapeMode, initialCoords = null) {
+    state.areaPickShape = shapeMode;
+    dom.btnAreaModeRect.classList.toggle('active', shapeMode === 'rect');
+    dom.btnAreaModePoly.classList.toggle('active', shapeMode === 'poly');
+
+    if (shapeMode === 'rect') {
+      dom.btnAreaAux.textContent = '⌖ Traer aquí';
+      dom.btnAreaAux.disabled = false;
+      dom.btnAreaClearPoly.classList.add('hidden');
+      const seedBbox = initialCoords || state.customAreaBbox || getDefaultViewportRectBbox();
+      buildInteractiveRect(seedBbox);
+    } else {
+      dom.btnAreaAux.textContent = '↩ Deshacer';
+      clearAreaPickerLayers();
+      if (Array.isArray(initialCoords) && initialCoords.length >= 3) {
+        for (const pt of initialCoords) addAreaPolyVertex(pt[0], pt[1]);
+      }
+    }
+    updateAreaPickerUI();
+  }
+
   function startAreaPicking() {
     closeModal('offlineModal');
     closeLayersPopover();
     if (state.drawMode) cancelDrawMode();
     state.areaPicking = true;
-    dom.areaOverlay.classList.remove('hidden');
     dom.areaBar.classList.remove('hidden');
     dom.bottomSheet.classList.add('hidden');
     dom.areaNameInput.value = dom.offZoneNameInput.value || '';
-    updateAreaFrameStats();
+
+    if (state.areaMode === 'poly' && state.customAreaPolygon && state.customAreaPolygon.length >= 3) {
+      setAreaPickShape('poly', state.customAreaPolygon);
+    } else {
+      const seed = state.customAreaBbox || getDefaultViewportRectBbox();
+      setAreaPickShape('rect', seed);
+      if (state.customAreaBbox) {
+        state.map.fitBounds(
+          [[seed.south, seed.west], [seed.north, seed.east]],
+          { paddingTopLeft: [40, 80], paddingBottomRight: [60, 210] }
+        );
+      }
+    }
   }
 
   function cancelAreaPicking() {
     state.areaPicking = false;
-    dom.areaOverlay.classList.add('hidden');
+    clearAreaPickerLayers();
     dom.areaBar.classList.add('hidden');
     dom.bottomSheet.classList.remove('hidden');
   }
 
-  function getAreaFrameBbox() {
-    const mapRect = dom.map.getBoundingClientRect();
-    const frameRect = dom.areaFrame.getBoundingClientRect();
-    const swPt = L.point(frameRect.left - mapRect.left, frameRect.bottom - mapRect.top);
-    const nePt = L.point(frameRect.right - mapRect.left, frameRect.top - mapRect.top);
-    const sw = state.map.containerPointToLatLng(swPt);
-    const ne = state.map.containerPointToLatLng(nePt);
-    return {
-      south: Math.min(sw.lat, ne.lat),
-      north: Math.max(sw.lat, ne.lat),
-      west: Math.min(sw.lng, ne.lng),
-      east: Math.max(sw.lng, ne.lng)
-    };
-  }
+  function updateAreaPickerUI() {
+    if (state.areaPickShape === 'rect') {
+      const bbox = state.areaDraftBbox;
+      if (!bbox) return;
+      const { wKm, hKm } = bboxDimensionsKm(bbox);
+      const areaKm2 = wKm * hKm;
+      const tooBig = wKm > MAX_AREA_KM || hKm > MAX_AREA_KM;
+      dom.areaDimsText.textContent = `Rectángulo: ${wKm.toFixed(1)} × ${hKm.toFixed(1)} km (~${Math.round(areaKm2)} km²)`;
+      dom.areaHintText.textContent = tooBig
+        ? `Demasiado grande (máx ~${MAX_AREA_KM}×${MAX_AREA_KM} km). Achica las esquinas.`
+        : 'Arrastra las esquinas blancas o mueve el centro ✥ (puedes hacer zoom libremente)';
+      dom.btnAreaConfirm.disabled = tooBig;
+      dom.btnAreaClearPoly.classList.add('hidden');
+    } else {
+      const n = state.areaPolyVertices.length;
+      dom.btnAreaAux.disabled = n === 0;
+      dom.btnAreaClearPoly.classList.toggle('hidden', n === 0);
 
-  function updateAreaFrameStats() {
-    const bbox = getAreaFrameBbox();
-    const { wKm, hKm } = bboxDimensionsKm(bbox);
-    const tooBig = wKm > MAX_AREA_KM || hKm > MAX_AREA_KM;
-    dom.areaDimsText.textContent = `Área encuadrada: ${wKm.toFixed(1)} × ${hKm.toFixed(1)} km`;
-    dom.areaHintText.textContent = tooBig
-      ? `Demasiado grande (máx ~${MAX_AREA_KM}×${MAX_AREA_KM} km). Acerca un poco el zoom.`
-      : 'Mueve o haz zoom para ajustar exactamente la zona a descargar';
-    dom.btnAreaConfirm.disabled = tooBig;
+      if (n < 3) {
+        dom.areaDimsText.textContent = `Polígono: ${n} ${n === 1 ? 'vértice' : 'vértices'} (mín. 3)`;
+        dom.areaHintText.textContent = 'Toca el mapa para marcar el contorno exacto de tu zona';
+        dom.btnAreaConfirm.disabled = true;
+        return;
+      }
+
+      const poly = state.areaPolyVertices.map((v) => [v.lat, v.lon]);
+      const bbox = computeCoordsBbox(poly);
+      const { wKm, hKm } = bboxDimensionsKm(bbox);
+      const areaKm2 = calcPolygonAreaKm2(poly);
+      const tooBig = wKm > MAX_AREA_KM || hKm > MAX_AREA_KM;
+
+      dom.areaDimsText.textContent = `Polígono (${n} pts): ~${areaKm2 < 10 ? areaKm2.toFixed(1) : Math.round(areaKm2)} km²`;
+      dom.areaHintText.textContent = tooBig
+        ? `Excede el límite (${wKm.toFixed(0)}×${hKm.toFixed(0)} km, máx ${MAX_AREA_KM} km). Acerca los vértices.`
+        : 'Toca para añadir vértices o arrastra cualquiera para ajustar (ahorra MB)';
+      dom.btnAreaConfirm.disabled = tooBig;
+    }
   }
 
   function confirmAreaPicking() {
-    const bbox = getAreaFrameBbox();
     const name = dom.areaNameInput.value.trim();
-    state.customAreaBbox = bbox;
-    state.areaMode = 'bbox';
+
+    if (state.areaPickShape === 'rect') {
+      state.customAreaBbox = { ...state.areaDraftBbox };
+      state.customAreaPolygon = null;
+      state.areaMode = 'bbox';
+    } else {
+      const poly = state.areaPolyVertices.map((v) => [v.lat, v.lon]);
+      if (poly.length < 3) return;
+      state.customAreaPolygon = poly;
+      state.customAreaBbox = computeCoordsBbox(poly);
+      state.areaMode = 'poly';
+    }
+
     if (name) dom.offZoneNameInput.value = name;
     cancelAreaPicking();
     openOfflineModal();
@@ -2833,12 +3214,12 @@
   function getSelectedOfflineAreaSpec() {
     if (state.areaMode === 'route' && state.activeRoute) {
       const bbox = computeCoordsBbox(state.activeRoute.points);
-      // Padding ligero para metadatos del rectángulo de zona
       const pad = 0.015;
       return {
         mode: 'route',
         label: `Corredor GPX: ${state.activeRoute.name} (${state.activeRoute.totalDistKm.toFixed(1)} km)`,
         defaultName: state.activeRoute.name,
+        polygon: null,
         bbox: {
           south: bbox.south - pad,
           north: bbox.north + pad,
@@ -2848,12 +3229,27 @@
       };
     }
 
+    if (state.areaMode === 'poly' && state.customAreaPolygon && state.customAreaPolygon.length >= 3) {
+      const poly = state.customAreaPolygon;
+      const bbox = state.customAreaBbox || computeCoordsBbox(poly);
+      const areaKm2 = calcPolygonAreaKm2(poly);
+      const areaTxt = areaKm2 < 10 ? areaKm2.toFixed(1) : Math.round(areaKm2);
+      return {
+        mode: 'poly',
+        label: `Polígono a medida (${poly.length} pts · ~${areaTxt} km²)`,
+        defaultName: `Polígono ${areaTxt} km²`,
+        polygon: poly,
+        bbox
+      };
+    }
+
     const bbox = state.customAreaBbox || getCurrentMapViewAreaSpec().bbox;
     const { wKm, hKm } = bboxDimensionsKm(bbox);
     return {
       mode: 'bbox',
-      label: `Zona en mapa (${wKm.toFixed(1)} × ${hKm.toFixed(1)} km)`,
+      label: `Rectángulo (${wKm.toFixed(1)} × ${hKm.toFixed(1)} km)`,
       defaultName: `Zona ${wKm.toFixed(0)}x${hKm.toFixed(0)} km`,
+      polygon: null,
       bbox
     };
   }
@@ -2866,7 +3262,7 @@
     return cfgs;
   }
 
-  // Genera lista de tiles (corredor eficiente para GPX de 100+ km o rectángulo)
+  // Genera lista de tiles (corredor GPX, polígono exacto con intersección tile-polígono, o rectángulo)
   function computeTilePlan(areaSpec, layerConfigs) {
     const tasks = [];
     const seenKeys = new Set();
@@ -2888,7 +3284,6 @@
     const addCorridorForZoom = (layerId, z, padTiles) => {
       const pts = state.activeRoute.points;
       const visited = new Set();
-      // Muestreo cada ~250 m para cubrir 100% del corredor sin huecos
       const dense = densifyVertices(pts.map((p) => [p.lat, p.lon]), 250);
       for (let i = 0; i < dense.length; i++) {
         const t = latLonToTile(dense[i][0], dense[i][1], z);
@@ -2903,17 +3298,38 @@
       }
     };
 
-    const addBboxForZoom = (layerId, z, padTiles = 0) => {
+    const addBboxOrPolyForZoom = (layerId, z, padTiles = 0) => {
       const b = areaSpec.bbox;
+      const poly = (areaSpec.mode === 'poly' && areaSpec.polygon && areaSpec.polygon.length >= 3)
+        ? areaSpec.polygon
+        : null;
       const nw = latLonToTile(b.north, b.west, z);
       const se = latLonToTile(b.south, b.east, z);
-      const minX = Math.min(nw.x, se.x) - padTiles;
-      const maxX = Math.max(nw.x, se.x) + padTiles;
-      const minY = Math.min(nw.y, se.y) - padTiles;
-      const maxY = Math.max(nw.y, se.y) + padTiles;
+      const minX = Math.min(nw.x, se.x);
+      const maxX = Math.max(nw.x, se.x);
+      const minY = Math.min(nw.y, se.y);
+      const maxY = Math.max(nw.y, se.y);
+
+      if (!poly) {
+        for (let x = minX - padTiles; x <= maxX + padTiles; x++) {
+          for (let y = minY - padTiles; y <= maxY + padTiles; y++) {
+            addTile(layerId, z, x, y);
+          }
+        }
+        return;
+      }
+
+      // Filtrado exacto por intersección tile-polígono (+ margen opcional para DEM z12)
       for (let x = minX; x <= maxX; x++) {
         for (let y = minY; y <= maxY; y++) {
-          addTile(layerId, z, x, y);
+          const tBox = tileToBbox(z, x, y);
+          if (rectIntersectsPolygon(tBox, poly)) {
+            for (let dx = -padTiles; dx <= padTiles; dx++) {
+              for (let dy = -padTiles; dy <= padTiles; dy++) {
+                addTile(layerId, z, x + dx, y + dy);
+              }
+            }
+          }
         }
       }
     };
@@ -2924,16 +3340,16 @@
         if (areaSpec.mode === 'route' && state.activeRoute) {
           addCorridorForZoom(lc.id, z, 1);
         } else {
-          addBboxForZoom(lc.id, z, 0);
+          addBboxOrPolyForZoom(lc.id, z, 0);
         }
       }
     }
 
-    // Incluir DEM z12 siempre para altimetría offline
+    // Incluir DEM z12 siempre para altimetría offline (con margen 1 tile para interpolación bilineal)
     if (areaSpec.mode === 'route' && state.activeRoute) {
       addCorridorForZoom('dem', DEM_ZOOM, 1);
     } else {
-      addBboxForZoom('dem', DEM_ZOOM, 1);
+      addBboxOrPolyForZoom('dem', DEM_ZOOM, 1);
     }
 
     const missingTasks = [];
@@ -2961,10 +3377,10 @@
   }
 
   function updateOfflineModalAreaDefault() {
-    if (state.activeRoute && !state.customAreaBbox) {
+    if (state.activeRoute && !state.customAreaBbox && !state.customAreaPolygon) {
       state.areaMode = 'route';
-    } else if (!state.activeRoute) {
-      state.areaMode = 'bbox';
+    } else if (!state.activeRoute && state.areaMode === 'route') {
+      state.areaMode = state.customAreaPolygon ? 'poly' : 'bbox';
     }
   }
 
@@ -3173,6 +3589,7 @@
       id: uid('zone'),
       name: zoneName,
       bbox: spec.bbox,
+      polygon: spec.polygon || null,
       areaMode: spec.mode,
       layers: layers.map((l) => l.id),
       maxZooms,
@@ -3741,7 +4158,27 @@
     dom.btnDrawUndo.addEventListener('click', undoDrawVertex);
     dom.btnDrawFinish.addEventListener('click', finishDrawMode);
 
-    // Barra flotante: Área offline
+    // Barra flotante: Área offline (Híbrido Rectángulo / Polígono)
+    dom.btnAreaModeRect.addEventListener('click', () => {
+      if (state.areaPickShape === 'rect') return;
+      const seed = state.areaPolyVertices.length >= 3
+        ? computeCoordsBbox(state.areaPolyVertices.map((v) => [v.lat, v.lon]))
+        : (state.areaDraftBbox || getDefaultViewportRectBbox());
+      setAreaPickShape('rect', seed);
+    });
+    dom.btnAreaModePoly.addEventListener('click', () => {
+      if (state.areaPickShape === 'poly') return;
+      setAreaPickShape('poly', state.customAreaPolygon);
+    });
+    dom.btnAreaClearPoly.addEventListener('click', clearAreaPolyVertices);
+    dom.btnAreaAux.addEventListener('click', () => {
+      if (state.areaPickShape === 'rect') {
+        buildInteractiveRect(getDefaultViewportRectBbox());
+        updateAreaPickerUI();
+      } else {
+        undoAreaPolyVertex();
+      }
+    });
     dom.btnAreaCancel.addEventListener('click', () => {
       cancelAreaPicking();
       openOfflineModal();
@@ -3766,6 +4203,7 @@
     dom.btnUseRouteArea.addEventListener('click', () => {
       state.areaMode = 'route';
       state.customAreaBbox = null;
+      state.customAreaPolygon = null;
       refreshOfflineEstimateUI();
     });
 
@@ -3797,7 +4235,7 @@
     window.addEventListener('resize', () => {
       if (state.map) state.map.invalidateSize();
       if (state.chart) state.chart.resize();
-      if (state.areaPicking) updateAreaFrameStats();
+      if (state.areaPicking) updateAreaPickerUI();
     });
   }
 

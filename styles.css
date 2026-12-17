@@ -1240,3 +1240,53 @@ html, body {
   .modal-card { max-height: 92dvh; padding: 14px 16px max(12px, env(safe-area-inset-bottom)); }
   .toast { top: calc(max(8px, env(safe-area-inset-top)) + 48px); }
 }
+
+/* Manillas táctiles para selección híbrida de área offline (Rectángulo / Polígono) */
+.area-handle-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  touch-action: none;
+  cursor: grab;
+}
+
+.area-handle-corner {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 3.5px solid #0f766e;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.42);
+}
+
+.area-handle-center {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(15, 118, 110, 0.92);
+  color: #ffffff;
+  border: 2.5px solid #ffffff;
+  font-size: 15px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.42);
+}
+
+.area-handle-poly {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #0f766e;
+  color: #ffffff;
+  border: 2.5px solid #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.42);
+}

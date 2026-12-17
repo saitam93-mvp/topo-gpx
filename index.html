@@ -26,13 +26,6 @@
   <!-- Input de archivo oculto -->
   <input type="file" id="gpxInput" class="hidden" />
 
-  <!-- Marco visual para seleccionar área offline en el mapa -->
-  <div class="area-overlay hidden" id="areaOverlay">
-    <div class="area-frame" id="areaFrame">
-      <div class="area-frame-badge">Encuadra el área moviendo el mapa</div>
-    </div>
-  </div>
-
   <!-- Barra superior flotante -->
   <header class="top-bar">
     <button class="btn-pill route-chip" id="btnOpenRoutes" title="Mis rutas GPX">
@@ -80,18 +73,24 @@
     </button>
   </div>
 
-  <!-- Barra flotante: Selección de Área Offline -->
+  <!-- Barra flotante: Selección Híbrida de Área Offline (Rectángulo arrastrable / Polígono) -->
   <div class="floating-bar hidden" id="areaBar">
+    <div class="seg-group cols-2">
+      <button class="seg-btn active" id="btnAreaModeRect" type="button">⬚ Rectángulo</button>
+      <button class="seg-btn" id="btnAreaModePoly" type="button">⬠ Dibujar polígono</button>
+    </div>
     <div class="floating-bar-top">
       <div>
-        <div class="draw-stats" id="areaDimsText">Encuadra tu zona en el rectángulo</div>
-        <div class="draw-hint" id="areaHintText">Haz zoom para definir el tamaño exacto a descargar</div>
+        <div class="draw-stats" id="areaDimsText">Arrastra las esquinas en el mapa</div>
+        <div class="draw-hint" id="areaHintText">Usa las esquinas para ajustar tamaño o el centro para mover</div>
       </div>
+      <button class="btn-draw-snap hidden" id="btnAreaClearPoly" type="button" title="Limpiar vértices del polígono">Limpiar</button>
     </div>
     <input type="text" id="areaNameInput" class="text-input" placeholder="Nombre de la zona (ej: Quetrupillán)" maxlength="60" />
-    <div class="area-bar-actions">
-      <button class="btn-draw-sec" id="btnAreaCancel">Cancelar</button>
-      <button class="btn-draw-finish" id="btnAreaConfirm" style="background:var(--primary);">✓ Usar esta área</button>
+    <div class="draw-bar-actions">
+      <button class="btn-draw-sec" id="btnAreaCancel" type="button">Cancelar</button>
+      <button class="btn-draw-sec" id="btnAreaAux" type="button">⌖ Traer aquí</button>
+      <button class="btn-draw-finish" id="btnAreaConfirm" type="button" style="background:var(--primary);">✓ Usar esta área</button>
     </div>
   </div>
 
@@ -355,7 +354,7 @@
             <strong id="offAreaLabel" class="truncate">--</strong>
           </div>
           <div class="dl-area-btns">
-            <button class="btn-mini-primary" id="btnPickAreaMap">⬚ Elegir área en el mapa</button>
+            <button class="btn-mini-primary" id="btnPickAreaMap">⬚ Elegir o dibujar área</button>
             <button class="btn-mini-sec hidden" id="btnUseRouteArea">Usar ruta actual</button>
           </div>
         </div>
