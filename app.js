@@ -12,6 +12,7 @@ if ('serviceWorker' in navigator) {
 const offlineBadge = document.getElementById('offlineBadge');
 function updateOnlineStatus() {
   offlineBadge.classList.toggle('visible', !navigator.onLine);
+  if (typeof isDrawing !== 'undefined' && isDrawing) updateSnapButtonUI();
 }
 window.addEventListener('online', updateOnlineStatus);
 window.addEventListener('offline', updateOnlineStatus);
@@ -35,7 +36,7 @@ async function ensurePersistentStorage(silent = true) {
 ensurePersistentStorage(true);
 
 /* =========================================================================
-   2. INDEXEDDB v4 (RUTAS + TILES/DEM + VECTORES + ZONAS + COLA DE DESCARGAS)
+   2. INDEXEDDB v4 (RUTAS + TILES/DEM + SENDEROS + RÍOS + POIS + ZONAS + COLA)
    ========================================================================= */
 const DB_NAME = 'TopoGPX_DB';
 const DB_VERSION = 4;
@@ -187,7 +188,6 @@ async function getExistingTileInfo(keys) {
     if (!existingKeys.has(keys[i])) missingKeys.push(keys[i]);
   }
 
-  // Sumar tamaño aproximado/real de tiles ya guardados si son pocos, o estimar rápido
   const alreadyPresent = keys.length - missingKeys.length;
   if (alreadyPresent > 0 && alreadyPresent <= 400) {
     await new Promise((resolve) => {
@@ -215,6 +215,7 @@ async function getExistingTileInfo(keys) {
    ========================================================================= */
 const DEM_ZOOM = 12;
 const DEM_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+const BROUTER_URL = 'https://brouter.de/brouter';
 const OVERPASS_ENDPOINTS = [
   'https://overpass-api.de/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
@@ -366,6 +367,7 @@ let markerB = null;
 let segmentLine = null;
 let sheetMinimized = false;
 
+// Vectores offline (solo senderos de montaña, ríos y campings/agua)
 let osmTrails = [];
 let osmTrailsById = new Map();
 let osmGraph = new Map();
@@ -379,8 +381,10 @@ let waterVisible = localStorage.getItem('topogpx_water_visible') === '1';
 let poisVisible = localStorage.getItem('topogpx_pois_visible') === '1';
 let zonesVisible = localStorage.getItem('topogpx_zones_visible') === '1';
 
+// Estado de dibujo híbrido: 'brouter' (online calles+senderos) | 'offline' (solo senderos locales) | 'free'
 let isDrawing = false;
-let drawSnapMode = 'all';
+let isRoutingLeg = false;
+let drawSnapMode = 'brouter';
 let drawNodes = [];
 let drawPreviewLine = null;
 let drawMarkers = [];
@@ -442,9 +446,7 @@ async function acquireWakeLock() {
 
 async function releaseWakeLock() {
   if (!wakeLockSentinel) return;
-  try {
-    await wakeLockSentinel.release();
-  } catch {}
+  try { await wakeLockSentinel.release(); } catch {}
   wakeLockSentinel = null;
 }
 
@@ -467,7 +469,8 @@ const btnToggleOsmTrails = document.getElementById('btnToggleOsmTrails');
 const btnToggleWater = document.getElementById('btnToggleWater');
 const btnTogglePois = document.getElementById('btnTogglePois');
 const btnToggleZones = document.getElementById('btnToggleZones');
-const btnDownloadOsmView = document.getElementById('btnDownloadOsmView');
+const btnDownloadTrailsView = document.getElementById('btnDownloadTrailsView');
+const btnDownloadWaterPoisView = document.getElementById('btnDownloadWaterPoisView');
 
 const EYE_OPEN_SVG =
   '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>';
@@ -588,26 +591,16 @@ setBaseLayer(activeLayerId, true);
 applyRouteVisibility(routeOpacityPct, false);
 
 /* =========================================================================
-   4.3 VECTORES OSM: SENDEROS, CALLES, RÍOS/QUEBRADAS Y CAMPINGS/AGUA
+   4.3 VECTORES OSM LIVIANOS (SOLO SENDEROS + RÍOS/CAMPINGS POR SEPARADO)
    ========================================================================= */
-const TRAIL_HIGHWAYS = new Set(['path', 'footway', 'track', 'bridleway', 'steps', 'cycleway']);
+const TRAIL_HIGHWAYS = new Set(['path', 'footway', 'track', 'bridleway', 'steps']);
 
 const HIGHWAY_LABELS = {
   path: 'Sendero',
   footway: 'Senda peatonal',
   track: 'Huella / Camino rural',
   bridleway: 'Sendero ecuestre',
-  steps: 'Escaleras',
-  cycleway: 'Ciclovía',
-  pedestrian: 'Paseo peatonal',
-  service: 'Camino de acceso',
-  unclassified: 'Camino secundario',
-  residential: 'Calle',
-  living_street: 'Calle residencial',
-  tertiary: 'Ruta local',
-  secondary: 'Ruta secundaria',
-  primary: 'Ruta principal',
-  road: 'Camino'
+  steps: 'Escaleras'
 };
 
 const WATERWAY_LABELS = {
@@ -629,7 +622,7 @@ const POI_LABELS = {
 };
 
 function updateVectorControlsUI() {
-  document.getElementById('cntOsmTrails').textContent = osmTrails.length ? `${osmTrails.length} vías` : 'Sin datos';
+  document.getElementById('cntOsmTrails').textContent = osmTrails.length ? `${osmTrails.length} tramos` : 'Sin datos';
   btnToggleOsmTrails.classList.toggle('active', osmVisible && osmTrails.length > 0);
   btnToggleOsmTrails.disabled = osmTrails.length === 0;
 
@@ -658,8 +651,6 @@ function buildOsmGraph() {
 
   for (let i = 0; i < osmTrails.length; i++) {
     const w = osmTrails[i];
-    const kind = w.kind || (TRAIL_HIGHWAYS.has(w.highway) ? 'trail' : 'road');
-    w.kind = kind;
     osmTrailsById.set(w.id, w);
 
     const coords = w.coords;
@@ -670,17 +661,15 @@ function buildOsmGraph() {
       const nid = nids[j];
       let node = osmGraph.get(nid);
       if (!node) {
-        node = { id: nid, lat: coords[j][0], lon: coords[j][1], hasTrail: false, hasRoad: false, edges: [] };
+        node = { id: nid, lat: coords[j][0], lon: coords[j][1], edges: [] };
         osmGraph.set(nid, node);
       }
-      if (kind === 'trail') node.hasTrail = true;
-      else node.hasRoad = true;
 
       if (j > 0) {
         const prevId = nids[j - 1];
         const d = haversineKm(coords[j - 1][0], coords[j - 1][1], coords[j][0], coords[j][1]);
-        osmGraph.get(prevId).edges.push({ to: nid, dist: d, kind });
-        node.edges.push({ to: prevId, dist: d, kind });
+        osmGraph.get(prevId).edges.push({ to: nid, dist: d });
+        node.edges.push({ to: prevId, dist: d });
       }
     }
   }
@@ -688,7 +677,7 @@ function buildOsmGraph() {
   osmGraphNodesList = Array.from(osmGraph.values());
 }
 
-function findNearestGraphNode(lat, lon, mode = 'all', maxMeters = 280) {
+function findNearestGraphNode(lat, lon, maxMeters = 280) {
   if (osmGraphNodesList.length === 0) return null;
   const cosLat = Math.cos((lat * Math.PI) / 180);
   let bestNode = null;
@@ -696,7 +685,6 @@ function findNearestGraphNode(lat, lon, mode = 'all', maxMeters = 280) {
 
   for (let i = 0; i < osmGraphNodesList.length; i++) {
     const n = osmGraphNodesList[i];
-    if (mode === 'trail' && !n.hasTrail) continue;
     const dLat = n.lat - lat;
     const dLon = (n.lon - lon) * cosLat;
     const sq = dLat * dLat + dLon * dLon;
@@ -749,7 +737,7 @@ class MinHeap {
   get size() { return this.a.length; }
 }
 
-function dijkstraPath(startId, endId, mode = 'all') {
+function dijkstraPath(startId, endId) {
   if (startId === endId) {
     const n = osmGraph.get(startId);
     return n ? [[n.lat, n.lon]] : null;
@@ -769,7 +757,6 @@ function dijkstraPath(startId, endId, mode = 'all') {
     const node = osmGraph.get(cur.id);
     for (let i = 0; i < node.edges.length; i++) {
       const e = node.edges[i];
-      if (mode === 'trail' && e.kind !== 'trail') continue;
       const nd = cur.d + e.dist;
       if (nd < (dist.get(e.to) ?? Infinity)) {
         dist.set(e.to, nd);
@@ -901,13 +888,13 @@ window.analyzeOsmTrailById = async function (trailId) {
     );
   } catch (err) {
     console.error(err);
-    showToast('No se pudo analizar la vía');
+    showToast('No se pudo analizar el sendero');
   }
 };
 
 window.startSnapDrawAt = function (lat, lon) {
   map.closePopup();
-  startDrawMode('all');
+  startDrawMode(navigator.onLine ? 'brouter' : 'offline');
   addDrawPoint({ lat, lng: lon });
 };
 
@@ -922,16 +909,14 @@ function renderOsmTrailsLayer() {
 
   for (let i = 0; i < osmTrails.length; i++) {
     const w = osmTrails[i];
-    const isRoad = w.kind === 'road';
     const isHikingRel = Boolean(w.relName);
-
-    const style = isRoad
-      ? { color: '#d97706', weight: 2.3, opacity: 0.65, dashArray: '3, 5' }
-      : isHikingRel
-      ? { color: '#9333ea', weight: 3.5, opacity: 0.88, dashArray: null }
-      : { color: '#a855f7', weight: 2.6, opacity: 0.72, dashArray: '5, 5' };
-
-    const line = L.polyline(w.coords, { renderer: vectorCanvasRenderer, ...style });
+    const line = L.polyline(w.coords, {
+      renderer: vectorCanvasRenderer,
+      color: isHikingRel ? '#9333ea' : '#a855f7',
+      weight: isHikingRel ? 3.5 : 2.6,
+      opacity: isHikingRel ? 0.88 : 0.72,
+      dashArray: isHikingRel ? null : '5, 5'
+    });
 
     line.on('click', (e) => {
       if (isSelectingArea) return;
@@ -951,7 +936,7 @@ function renderOsmTrailsLayer() {
         <strong>${escapeHtml(stitched.title)}</strong>
         <div style="font-size:11px;color:#64748b;">${escapeHtml(typeTxt)}${escapeHtml(sacTxt)} · ~${km.toFixed(2)} km</div>
         <div class="popup-ab-row">
-          <button class="popup-ab-btn" style="background:#9333ea;" onclick="window.analyzeOsmTrailById('${w.id}')">Analizar tramo</button>
+          <button class="popup-ab-btn" style="background:#9333ea;" onclick="window.analyzeOsmTrailById('${w.id}')">Analizar sendero</button>
           <button class="popup-ab-btn" style="background:#f97316;" onclick="window.startSnapDrawAt(${e.latlng.lat.toFixed(6)}, ${e.latlng.lng.toFixed(6)})">Trazar aquí</button>
         </div>
       `;
@@ -1129,13 +1114,29 @@ function setPoisVisible(v) { poisVisible = v; localStorage.setItem('topogpx_pois
 function setZonesVisible(v) { zonesVisible = v; localStorage.setItem('topogpx_zones_visible', v ? '1' : '0'); renderZonesLayer(); }
 
 async function loadAllVectorsFromIDB() {
-  const [trails, water, pois, zones] = await Promise.all([
+  const [rawTrails, water, pois, zones] = await Promise.all([
     idbGetAll('osm_trails'),
     idbGetAll('osm_water'),
     idbGetAll('osm_pois'),
     idbGetAll('offline_zones')
   ]);
-  osmTrails = trails;
+
+  // Limpieza automática de calles urbanas heredadas de v9–v11 para mantener el grafo rápido
+  const staleRoadIds = [];
+  const cleanTrails = [];
+  for (let i = 0; i < rawTrails.length; i++) {
+    const w = rawTrails[i];
+    if (w.kind === 'road' || !TRAIL_HIGHWAYS.has(w.highway)) {
+      staleRoadIds.push(w.id);
+    } else {
+      cleanTrails.push(w);
+    }
+  }
+  if (staleRoadIds.length > 0) {
+    idbDeleteBatch('osm_trails', staleRoadIds).catch(() => {});
+  }
+
+  osmTrails = cleanTrails;
   osmWater = water;
   osmPois = pois;
   savedZones = zones.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
@@ -1147,83 +1148,105 @@ async function loadAllVectorsFromIDB() {
   renderPoisLayer();
 }
 
-function parseOverpassResponse(json) {
+/* --- Consultas Overpass rápidas, sin calles urbanas y con filtro por corredor --- */
+async function postOverpassQuery(query, signal) {
+  let sawRateLimit = false;
+  let lastErr = null;
+
+  for (let i = 0; i < OVERPASS_ENDPOINTS.length; i++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 18000);
+    const onExtAbort = () => ctrl.abort();
+    if (signal) signal.addEventListener('abort', onExtAbort, { once: true });
+
+    try {
+      const res = await fetch(OVERPASS_ENDPOINTS[i], {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+        body: 'data=' + encodeURIComponent(query),
+        signal: ctrl.signal
+      });
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onExtAbort);
+
+      if (res.status === 429) {
+        sawRateLimit = true;
+        continue;
+      }
+      if (!res.ok) throw new Error('Overpass HTTP ' + res.status);
+      return await res.json();
+    } catch (err) {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onExtAbort);
+      if (signal && signal.aborted) throw err;
+      lastErr = err;
+    }
+  }
+
+  if (sawRateLimit) throw new Error('RATE_LIMIT');
+  throw lastErr || new Error('Overpass sin respuesta');
+}
+
+function buildCorridorFilter(routePoints, radiusMeters = 2500) {
+  const maxPts = 55;
+  const n = routePoints.length;
+  const coords = [];
+  if (n <= maxPts) {
+    for (let i = 0; i < n; i++) coords.push(`${routePoints[i].lat.toFixed(4)},${routePoints[i].lon.toFixed(4)}`);
+  } else {
+    const step = (n - 1) / (maxPts - 1);
+    for (let s = 0; s < maxPts; s++) {
+      const p = routePoints[Math.round(s * step)];
+      coords.push(`${p.lat.toFixed(4)},${p.lon.toFixed(4)}`);
+    }
+  }
+  return `around:${radiusMeters},${coords.join(',')}`;
+}
+
+function buildBboxChunks(bbox, maxSpan = 0.55) {
+  const rows = Math.min(2, Math.max(1, Math.ceil((bbox.north - bbox.south) / maxSpan)));
+  const cols = Math.min(2, Math.max(1, Math.ceil((bbox.east - bbox.west) / maxSpan)));
+  const latStep = (bbox.north - bbox.south) / rows;
+  const lonStep = (bbox.east - bbox.west) / cols;
+  const out = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const s = bbox.south + r * latStep;
+      const n = r === rows - 1 ? bbox.north : bbox.south + (r + 1) * latStep;
+      const w = bbox.west + c * lonStep;
+      const e = c === cols - 1 ? bbox.east : bbox.west + (c + 1) * lonStep;
+      out.push(`${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)}`);
+    }
+  }
+  return out;
+}
+
+function parseTrailsResponse(json) {
   const elements = json.elements || [];
   const nodeMap = new Map();
   const wayRelName = new Map();
-  const pois = [];
 
   for (let i = 0; i < elements.length; i++) {
     const el = elements[i];
     if (el.type === 'node') {
       nodeMap.set(el.id, [el.lat, el.lon]);
-      if (el.tags) {
-        const t = el.tags;
-        const tourism = t.tourism;
-        const amenity = t.amenity;
-        const nat = t.natural;
-        if (
-          tourism === 'camp_site' ||
-          tourism === 'caravan_site' ||
-          tourism === 'camp_pitch' ||
-          tourism === 'alpine_hut' ||
-          tourism === 'wilderness_hut' ||
-          amenity === 'shelter'
-        ) {
-          const keyType = tourism || amenity;
-          pois.push({
-            id: 'pn_' + el.id,
-            category: 'camp',
-            typeLabel: POI_LABELS[keyType] || 'Camping / Refugio',
-            name: t.name || '',
-            lat: el.lat,
-            lon: el.lon
-          });
-        } else if (amenity === 'drinking_water' || nat === 'spring') {
-          const keyType = amenity || nat;
-          pois.push({
-            id: 'pn_' + el.id,
-            category: 'water',
-            typeLabel: POI_LABELS[keyType] || 'Fuente de agua',
-            name: t.name || '',
-            lat: el.lat,
-            lon: el.lon
-          });
-        }
-      }
     } else if (el.type === 'relation' && el.members) {
       const rName = (el.tags && (el.tags.name || el.tags.ref)) || '';
       if (rName) {
         for (let m = 0; m < el.members.length; m++) {
           const mem = el.members[m];
-          if (mem.type === 'way' && !wayRelName.has(mem.ref)) {
-            wayRelName.set(mem.ref, rName);
-          }
+          if (mem.type === 'way' && !wayRelName.has(mem.ref)) wayRelName.set(mem.ref, rName);
         }
       }
     }
   }
 
   const ways = [];
-  const water = [];
-
   for (let i = 0; i < elements.length; i++) {
     const el = elements[i];
-    if (el.type !== 'way') continue;
-
-    if (el.center && el.tags && el.tags.tourism) {
-      pois.push({
-        id: 'pw_' + el.id,
-        category: 'camp',
-        typeLabel: POI_LABELS[el.tags.tourism] || 'Camping',
-        name: el.tags.name || '',
-        lat: el.center.lat,
-        lon: el.center.lon
-      });
-      continue;
-    }
-
-    if (!el.nodes || el.nodes.length < 2) continue;
+    if (el.type !== 'way' || !el.nodes || el.nodes.length < 2) continue;
+    const tags = el.tags || {};
+    if (!TRAIL_HIGHWAYS.has(tags.highway)) continue;
 
     const coords = [];
     const nodeIds = [];
@@ -1236,127 +1259,146 @@ function parseOverpassResponse(json) {
     }
     if (coords.length < 2) continue;
 
-    const tags = el.tags || {};
-    if (tags.highway) {
-      const kind = TRAIL_HIGHWAYS.has(tags.highway) ? 'trail' : 'road';
-      ways.push({
-        id: 'w_' + el.id,
-        osmId: el.id,
-        kind,
-        name: tags.name || '',
-        relName: wayRelName.get(el.id) || '',
-        highway: tags.highway,
-        sacScale: tags.sac_scale || '',
-        coords,
-        nodeIds
-      });
-    } else if (tags.waterway) {
+    ways.push({
+      id: 'w_' + el.id,
+      osmId: el.id,
+      kind: 'trail',
+      name: tags.name || '',
+      relName: wayRelName.get(el.id) || '',
+      highway: tags.highway,
+      sacScale: tags.sac_scale || '',
+      coords,
+      nodeIds
+    });
+  }
+  return ways;
+}
+
+function parseWaterPoisResponse(json) {
+  const elements = json.elements || [];
+  const water = [];
+  const pois = [];
+
+  for (let i = 0; i < elements.length; i++) {
+    const el = elements[i];
+    const t = el.tags || {};
+
+    if (el.type === 'way' && t.waterway && Array.isArray(el.geometry) && el.geometry.length >= 2) {
       water.push({
         id: 'wat_' + el.id,
-        name: tags.name || '',
-        waterway: tags.waterway,
-        coords
+        name: t.name || '',
+        waterway: t.waterway,
+        coords: el.geometry.map((g) => [g.lat, g.lon])
       });
+    } else if (el.type === 'way' && el.center && t.tourism) {
+      pois.push({
+        id: 'pw_' + el.id,
+        category: 'camp',
+        typeLabel: POI_LABELS[t.tourism] || 'Camping',
+        name: t.name || '',
+        lat: el.center.lat,
+        lon: el.center.lon
+      });
+    } else if (el.type === 'node') {
+      if (
+        t.tourism === 'camp_site' ||
+        t.tourism === 'caravan_site' ||
+        t.tourism === 'camp_pitch' ||
+        t.tourism === 'alpine_hut' ||
+        t.tourism === 'wilderness_hut' ||
+        t.amenity === 'shelter'
+      ) {
+        const keyType = t.tourism || t.amenity;
+        pois.push({
+          id: 'pn_' + el.id,
+          category: 'camp',
+          typeLabel: POI_LABELS[keyType] || 'Camping / Refugio',
+          name: t.name || '',
+          lat: el.lat,
+          lon: el.lon
+        });
+      } else if (t.amenity === 'drinking_water' || t.natural === 'spring') {
+        const keyType = t.amenity || t.natural;
+        pois.push({
+          id: 'pn_' + el.id,
+          category: 'water',
+          typeLabel: POI_LABELS[keyType] || 'Fuente de agua',
+          name: t.name || '',
+          lat: el.lat,
+          lon: el.lon
+        });
+      }
     }
   }
-
-  return { ways, water, pois };
+  return { water, pois };
 }
 
-async function fetchSingleOverpassChunk(south, west, north, east, signal) {
-  const b = `${south.toFixed(5)},${west.toFixed(5)},${north.toFixed(5)},${east.toFixed(5)}`;
-  const query = `[out:json][timeout:30];
-(
-  way["highway"~"^(path|footway|track|bridleway|steps|cycleway|pedestrian|service|unclassified|residential|living_street|tertiary|secondary|primary|road)$"](${b});
-  way["waterway"~"^(river|stream|brook|canal)$"](${b});
-)->.allways;
-rel(bw.allways)["route"~"^(hiking|foot)$"]->.rels;
-(
-  node["tourism"~"^(camp_site|caravan_site|alpine_hut|wilderness_hut|camp_pitch)$"](${b});
-  node["amenity"~"^(drinking_water|shelter)$"](${b});
-  node["natural"="spring"](${b});
-)->.poinodes;
-way["tourism"~"^(camp_site|caravan_site|alpine_hut|wilderness_hut)$"](${b})->.poiways;
-(.allways; .rels; .poinodes;);
-out body;
-.allways >;
-out skel qt;
-.poiways out center tags;`;
+async function fetchTrailsForTarget(target, signal, onProgress) {
+  const filters = target.corridorPoints
+    ? [buildCorridorFilter(target.corridorPoints, 2500)]
+    : buildBboxChunks(target.bbox, 0.55);
 
-  let lastErr = null;
-  for (let i = 0; i < OVERPASS_ENDPOINTS.length; i++) {
-    try {
-      const res = await fetch(OVERPASS_ENDPOINTS[i], {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-        body: 'data=' + encodeURIComponent(query),
-        signal
-      });
-      if (!res.ok) throw new Error('Overpass HTTP ' + res.status);
-      const json = await res.json();
-      return parseOverpassResponse(json);
-    } catch (err) {
-      if (signal && signal.aborted) throw err;
-      lastErr = err;
-    }
-  }
-  throw lastErr || new Error('No se pudo conectar a Overpass API');
-}
-
-async function fetchOsmVectorsForBbox(south, west, north, east, signal, onProgress) {
-  const MAX_SPAN = 0.35;
-  const rows = Math.min(4, Math.max(1, Math.ceil((north - south) / MAX_SPAN)));
-  const cols = Math.min(4, Math.max(1, Math.ceil((east - west) / MAX_SPAN)));
-  const latStep = (north - south) / rows;
-  const lonStep = (east - west) / cols;
-  const totalChunks = rows * cols;
-
-  let doneChunks = 0;
   let totalWays = 0;
+  for (let i = 0; i < filters.length; i++) {
+    if (onProgress && filters.length > 1) onProgress(i + 1, filters.length);
+    const f = filters[i];
+    const q = `[out:json][timeout:20];
+way["highway"~"^(path|footway|track|bridleway|steps)$"](${f})->.trails;
+rel(bw.trails)["route"~"^(hiking|foot)$"]->.rels;
+(.trails; .rels;);
+out body;
+.trails >;
+out skel qt;`;
+    const json = await postOverpassQuery(q, signal);
+    const ways = parseTrailsResponse(json);
+    if (ways.length > 0) await idbPutBatch('osm_trails', ways);
+    totalWays += ways.length;
+    if (i < filters.length - 1) await new Promise((r) => setTimeout(r, 800));
+  }
+  await loadAllVectorsFromIDB();
+  return totalWays;
+}
+
+async function fetchWaterPoisForTarget(target, signal, onProgress) {
+  const filters = target.corridorPoints
+    ? [buildCorridorFilter(target.corridorPoints, 2500)]
+    : buildBboxChunks(target.bbox, 0.65);
+
   let totalWater = 0;
   let totalPois = 0;
-  let succeededChunks = 0;
 
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      if (signal && signal.aborted) throw new DOMException('Aborted', 'AbortError');
-      const s = south + r * latStep;
-      const n = r === rows - 1 ? north : south + (r + 1) * latStep;
-      const w = west + c * lonStep;
-      const e = c === cols - 1 ? east : west + (c + 1) * lonStep;
-
-      if (onProgress) onProgress(doneChunks + 1, totalChunks);
-
-      try {
-        const parsed = await fetchSingleOverpassChunk(s, w, n, e, signal);
-        await Promise.all([
-          idbPutBatch('osm_trails', parsed.ways),
-          idbPutBatch('osm_water', parsed.water),
-          idbPutBatch('osm_pois', parsed.pois)
-        ]);
-        totalWays += parsed.ways.length;
-        totalWater += parsed.water.length;
-        totalPois += parsed.pois.length;
-        succeededChunks++;
-        if (totalChunks > 1) await new Promise((res) => setTimeout(res, 250));
-      } catch (err) {
-        if (signal && signal.aborted) throw err;
-        console.warn(`Bloque Overpass ${doneChunks + 1}/${totalChunks} omitido:`, err);
-      }
-      doneChunks++;
-    }
+  for (let i = 0; i < filters.length; i++) {
+    if (onProgress && filters.length > 1) onProgress(i + 1, filters.length);
+    const f = filters[i];
+    const q = `[out:json][timeout:20];
+way["waterway"~"^(river|stream|brook|canal)$"](${f})->.wat;
+(
+  node["tourism"~"^(camp_site|caravan_site|alpine_hut|wilderness_hut|camp_pitch)$"](${f});
+  node["amenity"~"^(drinking_water|shelter)$"](${f});
+  node["natural"="spring"](${f});
+)->.pn;
+way["tourism"~"^(camp_site|caravan_site|alpine_hut|wilderness_hut)$"](${f})->.pw;
+.wat out geom tags;
+.pn out body;
+.pw out center tags;`;
+    const json = await postOverpassQuery(q, signal);
+    const parsed = parseWaterPoisResponse(json);
+    await Promise.all([
+      idbPutBatch('osm_water', parsed.water),
+      idbPutBatch('osm_pois', parsed.pois)
+    ]);
+    totalWater += parsed.water.length;
+    totalPois += parsed.pois.length;
+    if (i < filters.length - 1) await new Promise((r) => setTimeout(r, 700));
   }
-
-  if (succeededChunks === 0) throw new Error('Overpass sin respuesta');
-
   await loadAllVectorsFromIDB();
-  return { ways: totalWays, water: totalWater, pois: totalPois };
+  return { water: totalWater, pois: totalPois };
 }
 
 btnToggleOsmTrails.addEventListener('click', () => {
   if (osmTrails.length === 0) return;
   setOsmVisible(!osmVisible);
-  showToast(osmVisible ? 'Senderos y calles visibles' : 'Senderos y calles ocultos');
+  showToast(osmVisible ? 'Senderos visibles' : 'Senderos ocultos');
 });
 
 btnToggleWater.addEventListener('click', () => {
@@ -1377,42 +1419,64 @@ btnToggleZones.addEventListener('click', () => {
   showToast(zonesVisible ? 'Zonas offline visibles en el mapa' : 'Zonas offline ocultas');
 });
 
-btnDownloadOsmView.addEventListener('click', async () => {
+btnDownloadTrailsView.addEventListener('click', async () => {
   if (!navigator.onLine) {
-    showToast('Necesitas conexión para cargar datos OSM.');
+    showToast('Necesitas conexión para cargar senderos.');
+    return;
+  }
+  const mb = map.getBounds();
+  if (mb.getNorth() - mb.getSouth() > 1.2 || mb.getEast() - mb.getWest() > 1.2) {
+    showToast('Acerca un poco más el mapa (máx. ~120 km).');
     return;
   }
 
-  const b = map.getBounds();
-  if (b.getNorth() - b.getSouth() > 1.8 || b.getEast() - b.getWest() > 1.8) {
-    showToast('Acerca un poco más el mapa (máximo ~200 km).');
-    return;
-  }
-
-  btnDownloadOsmView.disabled = true;
-  btnDownloadOsmView.textContent = 'Cargando datos OSM...';
+  btnDownloadTrailsView.disabled = true;
+  btnDownloadTrailsView.textContent = 'Cargando...';
   try {
     await ensurePersistentStorage(true);
-    const res = await fetchOsmVectorsForBbox(
-      b.getSouth(),
-      b.getWest(),
-      b.getNorth(),
-      b.getEast(),
+    const cnt = await fetchTrailsForTarget(
+      { bbox: { south: mb.getSouth(), west: mb.getWest(), north: mb.getNorth(), east: mb.getEast() } },
       null,
-      (cur, tot) => {
-        if (tot > 1) btnDownloadOsmView.textContent = `Cargando bloque ${cur}/${tot}...`;
-      }
+      (cur, tot) => { btnDownloadTrailsView.textContent = `Bloque ${cur}/${tot}...`; }
     );
-    if (res.ways > 0) setOsmVisible(true);
+    if (cnt > 0) setOsmVisible(true);
+    showToast(cnt > 0 ? `+${cnt} senderos guardados offline` : 'No hay senderos OSM en esta vista');
+  } catch (err) {
+    showToast(err.message === 'RATE_LIMIT' ? 'Overpass saturado: espera 1–2 min' : 'Error al cargar senderos');
+  } finally {
+    btnDownloadTrailsView.disabled = false;
+    btnDownloadTrailsView.textContent = '⬇ Senderos aquí';
+  }
+});
+
+btnDownloadWaterPoisView.addEventListener('click', async () => {
+  if (!navigator.onLine) {
+    showToast('Necesitas conexión para cargar ríos y campings.');
+    return;
+  }
+  const mb = map.getBounds();
+  if (mb.getNorth() - mb.getSouth() > 1.5 || mb.getEast() - mb.getWest() > 1.5) {
+    showToast('Acerca un poco más el mapa (máx. ~150 km).');
+    return;
+  }
+
+  btnDownloadWaterPoisView.disabled = true;
+  btnDownloadWaterPoisView.textContent = 'Cargando...';
+  try {
+    await ensurePersistentStorage(true);
+    const res = await fetchWaterPoisForTarget(
+      { bbox: { south: mb.getSouth(), west: mb.getWest(), north: mb.getNorth(), east: mb.getEast() } },
+      null,
+      (cur, tot) => { btnDownloadWaterPoisView.textContent = `Bloque ${cur}/${tot}...`; }
+    );
     if (res.water > 0) setWaterVisible(true);
     if (res.pois > 0) setPoisVisible(true);
-    showToast(`+${res.ways} vías · ${res.water} ríos · ${res.pois} campings/agua`);
+    showToast(`+${res.water} ríos · ${res.pois} campings/agua`);
   } catch (err) {
-    console.error(err);
-    showToast('Error al cargar OSM (intenta en unos segundos)');
+    showToast(err.message === 'RATE_LIMIT' ? 'Overpass saturado: espera 1–2 min' : 'Error al cargar ríos/campings');
   } finally {
-    btnDownloadOsmView.disabled = false;
-    btnDownloadOsmView.textContent = '⬇ Cargar senderos, ríos y campings aquí';
+    btnDownloadWaterPoisView.disabled = false;
+    btnDownloadWaterPoisView.textContent = '⬇ Ríos y camp.';
   }
 });
 
@@ -1522,7 +1586,6 @@ btnAreaConfirm.addEventListener('click', async () => {
     name: typedName
   };
 
-  // En zonas muy grandes, sugerir z14 sin bloquear que el usuario suba a z15 por capa
   const z15Count = computeBboxTiles(b, 11, 15).length;
   if (z15Count > 3000) {
     ['topo', 'sat', 'osm'].forEach((id) => { layerZoomSelects[id].value = '14'; });
@@ -1542,7 +1605,7 @@ document.getElementById('btnUseRouteArea').addEventListener('click', async () =>
 });
 
 /* =========================================================================
-   4.5 MODO DIBUJO DE POLILÍNEA CON IMÁN (SENDEROS + CALLES) + ALTIMETRÍA DEM
+   4.5 DIBUJO HÍBRIDO: BROUTER ONLINE (CALLES+SENDEROS) + IMÁN OFFLINE
    ========================================================================= */
 const btnDraw = document.getElementById('btnDraw');
 const drawBar = document.getElementById('drawBar');
@@ -1553,6 +1616,17 @@ const btnDrawSnap = document.getElementById('btnDrawSnap');
 const btnDrawGpsPt = document.getElementById('btnDrawGpsPt');
 const btnDrawUndo = document.getElementById('btnDrawUndo');
 const btnDrawFinish = document.getElementById('btnDrawFinish');
+
+function getEffectiveDrawMode() {
+  if (drawSnapMode === 'brouter') {
+    if (navigator.onLine) return 'brouter';
+    return osmGraphNodesList.length > 0 ? 'offline' : 'free';
+  }
+  if (drawSnapMode === 'offline') {
+    return osmGraphNodesList.length > 0 ? 'offline' : 'free';
+  }
+  return 'free';
+}
 
 function getDrawPolylineCoords() {
   if (drawNodes.length === 0) return [];
@@ -1566,21 +1640,20 @@ function getDrawPolylineCoords() {
 }
 
 function updateSnapButtonUI() {
-  const hasGraph = osmGraphNodesList.length > 0;
-  const effectiveMode = hasGraph ? drawSnapMode : 'free';
+  const mode = getEffectiveDrawMode();
 
   btnDrawSnap.classList.remove('on-all', 'on-trail');
-  if (effectiveMode === 'all') {
+  if (mode === 'brouter') {
     btnDrawSnap.classList.add('on-all');
-    btnDrawSnap.textContent = '🧲 Todo';
-    drawHintText.textContent = 'Imán activo en senderos (violeta) y calles (ámbar)';
-  } else if (effectiveMode === 'trail') {
+    btnDrawSnap.textContent = '⚡ BRouter';
+    drawHintText.textContent = 'Online: sigue cualquier calle o sendero automáticamente';
+  } else if (mode === 'offline') {
     btnDrawSnap.classList.add('on-trail');
-    btnDrawSnap.textContent = '🥾 Senderos';
-    drawHintText.textContent = 'Imán solo en senderos de montaña (ignora calles)';
+    btnDrawSnap.textContent = '🥾 Offline';
+    drawHintText.textContent = 'Sin señal: imán sobre tus senderos descargados';
   } else {
     btnDrawSnap.textContent = '✏ Libre';
-    drawHintText.textContent = 'Toca el mapa para trazar tramos rectos (arrastra para ajustar)';
+    drawHintText.textContent = 'Trazo libre en línea recta (arrastra puntos para ajustar)';
   }
 }
 
@@ -1589,8 +1662,8 @@ function updateDrawUI() {
   const distKm = coordsLengthKm(coords);
   const n = drawNodes.length;
   drawStatsText.textContent = `${n} ${n === 1 ? 'punto' : 'puntos'} · ${distKm.toFixed(2)} km`;
-  btnDrawUndo.disabled = n === 0;
-  btnDrawFinish.disabled = n < 2;
+  btnDrawUndo.disabled = n === 0 || isRoutingLeg;
+  btnDrawFinish.disabled = n < 2 || isRoutingLeg;
   btnDrawGpsPt.classList.toggle('hidden', !gpsLastPos);
   updateSnapButtonUI();
 }
@@ -1609,65 +1682,114 @@ function redrawPolylinePreview() {
   updateDrawUI();
 }
 
-function computeLegBetween(nodeA, nodeB, mode) {
-  if (mode !== 'free' && nodeA.snappedNodeId !== null && nodeB.snappedNodeId !== null) {
-    const path = dijkstraPath(nodeA.snappedNodeId, nodeB.snappedNodeId, mode);
+async function fetchBrouterLeg(pA, pB) {
+  const profiles = ['hiking-mountain', 'trekking'];
+  for (let i = 0; i < profiles.length; i++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 9000);
+    try {
+      const url =
+        `${BROUTER_URL}?lonlats=${pA.lon.toFixed(5)},${pA.lat.toFixed(5)}|${pB.lon.toFixed(5)},${pB.lat.toFixed(5)}` +
+        `&profile=${profiles[i]}&alternativeidx=0&format=geojson`;
+      const res = await fetch(url, { signal: ctrl.signal });
+      clearTimeout(timer);
+      if (!res.ok) continue;
+      const geo = await res.json();
+      const raw = geo?.features?.[0]?.geometry?.coordinates;
+      if (Array.isArray(raw) && raw.length >= 2) {
+        return { coords: raw.map((c) => [c[1], c[0]]), routed: true };
+      }
+    } catch {
+      clearTimeout(timer);
+    }
+  }
+  return { coords: [[pA.lat, pA.lon], [pB.lat, pB.lon]], routed: false };
+}
+
+async function computeLegBetween(nodeA, nodeB, mode) {
+  if (mode === 'brouter' && navigator.onLine) {
+    return await fetchBrouterLeg(nodeA, nodeB);
+  }
+  if (mode === 'offline' && nodeA.snappedNodeId !== null && nodeB.snappedNodeId !== null) {
+    const path = dijkstraPath(nodeA.snappedNodeId, nodeB.snappedNodeId);
     if (path && path.length > 1) return { coords: path, routed: true };
-    return { coords: [[nodeA.lat, nodeA.lon], [nodeB.lat, nodeB.lon]], routed: false };
   }
   return { coords: [[nodeA.lat, nodeA.lon], [nodeB.lat, nodeB.lon]], routed: false };
 }
 
-function addDrawPoint(latlng) {
-  const activeMode = osmGraphNodesList.length > 0 ? drawSnapMode : 'free';
+async function addDrawPoint(latlng) {
+  if (isRoutingLeg) return;
+  const mode = getEffectiveDrawMode();
+
   let lat = latlng.lat;
   let lon = latlng.lng;
   let snappedNodeId = null;
 
-  if (activeMode !== 'free') {
-    const nearest = findNearestGraphNode(lat, lon, activeMode, 280);
+  if (mode === 'offline') {
+    const nearest = findNearestGraphNode(lat, lon, 280);
     if (nearest) {
       lat = nearest.lat;
       lon = nearest.lon;
       snappedNodeId = nearest.id;
     } else {
-      showToast('Sin vía cerca (<280 m): punto libre');
+      showToast('Sin sendero cerca (<280 m): punto libre');
     }
   }
 
-  const modeToHere = snappedNodeId !== null ? activeMode : 'free';
   let legCoords = [];
+  let routed = false;
 
   if (drawNodes.length > 0) {
     const prev = drawNodes[drawNodes.length - 1];
-    const res = computeLegBetween(prev, { lat, lon, snappedNodeId }, modeToHere);
-    legCoords = res.coords;
-    if (modeToHere !== 'free' && prev.snappedNodeId !== null && !res.routed) {
-      showToast('Vías sin conexión en OSM: unido en línea recta');
+    if (mode === 'brouter') {
+      isRoutingLeg = true;
+      drawHintText.textContent = 'Calculando ruta en calles/senderos...';
+      btnDrawUndo.disabled = true;
+      btnDrawFinish.disabled = true;
+      const res = await computeLegBetween(prev, { lat, lon, snappedNodeId }, 'brouter');
+      isRoutingLeg = false;
+      legCoords = res.coords;
+      routed = res.routed;
+      if (routed && legCoords.length >= 2) {
+        const endPt = legCoords[legCoords.length - 1];
+        lat = endPt[0];
+        lon = endPt[1];
+      } else {
+        showToast('Sin ruta OSM aquí: tramo recto');
+      }
+    } else if (mode === 'offline' && snappedNodeId !== null && prev.snappedNodeId !== null) {
+      const res = await computeLegBetween(prev, { lat, lon, snappedNodeId }, 'offline');
+      legCoords = res.coords;
+      routed = res.routed;
+      if (!routed) showToast('Senderos sin conexión: unido en línea recta');
+    } else {
+      legCoords = [[prev.lat, prev.lon], [lat, lon]];
     }
   }
 
   const idx = drawNodes.length;
-  drawNodes.push({ lat, lon, snappedNodeId, modeToHere, legCoords });
+  const isSnappedPin = mode === 'brouter' || snappedNodeId !== null;
+  drawNodes.push({ lat, lon, snappedNodeId, modeToHere: mode, legCoords });
 
-  const pinCls = snappedNodeId !== null ? 'pin-draw-snap' : 'pin-draw';
   const m = L.marker([lat, lon], {
-    icon: makePinIcon(String(idx + 1), pinCls, 24),
+    icon: makePinIcon(String(idx + 1), isSnappedPin ? 'pin-draw-snap' : 'pin-draw', 24),
     draggable: true,
     zIndexOffset: 700
   }).addTo(drawGroup);
 
-  m.on('dragend', () => {
+  m.on('dragend', async () => {
+    if (isRoutingLeg) return;
     const pos = m.getLatLng();
     const curIdx = drawMarkers.indexOf(m);
     if (curIdx === -1) return;
 
-    const dragMode = osmGraphNodesList.length > 0 ? drawSnapMode : 'free';
+    const dragMode = getEffectiveDrawMode();
     let nLat = pos.lat;
     let nLon = pos.lng;
     let nSnapped = null;
-    if (dragMode !== 'free') {
-      const near = findNearestGraphNode(nLat, nLon, dragMode, 280);
+
+    if (dragMode === 'offline') {
+      const near = findNearestGraphNode(nLat, nLon, 280);
       if (near) {
         nLat = near.lat;
         nLon = near.lon;
@@ -1679,20 +1801,24 @@ function addDrawPoint(latlng) {
     drawNodes[curIdx].lat = nLat;
     drawNodes[curIdx].lon = nLon;
     drawNodes[curIdx].snappedNodeId = nSnapped;
-    m.setIcon(makePinIcon(String(curIdx + 1), nSnapped !== null ? 'pin-draw-snap' : 'pin-draw', 24));
+    m.setIcon(makePinIcon(String(curIdx + 1), (dragMode === 'brouter' || nSnapped !== null) ? 'pin-draw-snap' : 'pin-draw', 24));
+
+    isRoutingLeg = true;
+    if (dragMode === 'brouter') drawHintText.textContent = 'Recalculando tramo...';
 
     if (curIdx > 0) {
-      const mPrev = nSnapped !== null && drawNodes[curIdx - 1].snappedNodeId !== null ? dragMode : 'free';
-      drawNodes[curIdx].modeToHere = mPrev;
-      drawNodes[curIdx].legCoords = computeLegBetween(drawNodes[curIdx - 1], drawNodes[curIdx], mPrev).coords;
+      const rPrev = await computeLegBetween(drawNodes[curIdx - 1], drawNodes[curIdx], dragMode);
+      drawNodes[curIdx].modeToHere = dragMode;
+      drawNodes[curIdx].legCoords = rPrev.coords;
     }
     if (curIdx < drawNodes.length - 1) {
       const nextNode = drawNodes[curIdx + 1];
-      const mNext = nSnapped !== null && nextNode.snappedNodeId !== null ? dragMode : 'free';
-      nextNode.modeToHere = mNext;
-      nextNode.legCoords = computeLegBetween(drawNodes[curIdx], nextNode, mNext).coords;
+      const rNext = await computeLegBetween(drawNodes[curIdx], nextNode, dragMode);
+      nextNode.modeToHere = dragMode;
+      nextNode.legCoords = rNext.coords;
     }
 
+    isRoutingLeg = false;
     redrawPolylinePreview();
   });
 
@@ -1700,9 +1826,10 @@ function addDrawPoint(latlng) {
   redrawPolylinePreview();
 }
 
-function startDrawMode(preferMode = 'all') {
+function startDrawMode(preferMode) {
   if (isSelectingArea) exitAreaSelectionMode();
   isDrawing = true;
+  isRoutingLeg = false;
   drawNodes = [];
   drawMarkers = [];
   drawPreviewLine = null;
@@ -1711,8 +1838,13 @@ function startDrawMode(preferMode = 'all') {
   closeLayersPopover();
   map.closePopup();
 
-  drawSnapMode = osmGraphNodesList.length > 0 ? preferMode : 'free';
-  if (drawSnapMode !== 'free' && !osmVisible) setOsmVisible(true);
+  if (preferMode) {
+    drawSnapMode = preferMode;
+  } else {
+    drawSnapMode = navigator.onLine ? 'brouter' : (osmGraphNodesList.length > 0 ? 'offline' : 'free');
+  }
+
+  if (getEffectiveDrawMode() === 'offline' && !osmVisible) setOsmVisible(true);
 
   btnDraw.classList.add('draw-active');
   bottomSheet.classList.add('hidden');
@@ -1721,15 +1853,19 @@ function startDrawMode(preferMode = 'all') {
   btnDrawFinish.textContent = '✓ Ver altimetría';
   updateDrawUI();
 
+  const eff = getEffectiveDrawMode();
   showToast(
-    drawSnapMode === 'all'
-      ? 'Imán activo en senderos y calles'
-      : 'Toca el mapa para trazar puntos'
+    eff === 'brouter'
+      ? 'BRouter online: toca puntos en calles o senderos'
+      : eff === 'offline'
+      ? 'Imán offline activo en tus senderos'
+      : 'Modo libre: toca puntos en el mapa'
   );
 }
 
 function exitDrawMode() {
   isDrawing = false;
+  isRoutingLeg = false;
   drawNodes = [];
   drawMarkers = [];
   drawPreviewLine = null;
@@ -1743,31 +1879,39 @@ function exitDrawMode() {
 
 btnDraw.addEventListener('click', () => {
   if (isDrawing) exitDrawMode();
-  else startDrawMode('all');
+  else startDrawMode();
 });
 
 btnDrawSnap.addEventListener('click', () => {
-  if (osmGraphNodesList.length === 0) {
-    showToast('Carga senderos y calles primero en el botón de Capas');
-    return;
+  const order = ['brouter', 'offline', 'free'];
+  let nextIdx = (order.indexOf(drawSnapMode) + 1) % order.length;
+  let nextMode = order[nextIdx];
+
+  if (nextMode === 'brouter' && !navigator.onLine) {
+    nextMode = osmGraphNodesList.length > 0 ? 'offline' : 'free';
+    showToast('Sin internet: BRouter requiere señal');
+  } else if (nextMode === 'offline' && osmGraphNodesList.length === 0) {
+    nextMode = 'free';
+    showToast('No hay senderos offline descargados');
   }
-  const order = ['all', 'trail', 'free'];
-  drawSnapMode = order[(order.indexOf(drawSnapMode) + 1) % order.length];
-  if (drawSnapMode !== 'free' && !osmVisible) setOsmVisible(true);
+
+  drawSnapMode = nextMode;
+  if (drawSnapMode === 'offline' && !osmVisible) setOsmVisible(true);
   updateSnapButtonUI();
+
   const labels = {
-    all: 'Imán: Senderos y calles',
-    trail: 'Imán: Solo senderos',
+    brouter: 'BRouter online (calles y senderos)',
+    offline: 'Imán offline (solo senderos)',
     free: 'Modo trazo libre'
   };
-  showToast(labels[drawSnapMode]);
+  showToast(labels[getEffectiveDrawMode()]);
 });
 
-document.getElementById('btnDrawEmpty').addEventListener('click', () => startDrawMode('all'));
+document.getElementById('btnDrawEmpty').addEventListener('click', () => startDrawMode());
 document.getElementById('btnDrawCancel').addEventListener('click', exitDrawMode);
 
 btnDrawUndo.addEventListener('click', () => {
-  if (drawNodes.length === 0) return;
+  if (drawNodes.length === 0 || isRoutingLeg) return;
   drawNodes.pop();
   const lastMarker = drawMarkers.pop();
   if (lastMarker) drawGroup.removeLayer(lastMarker);
@@ -1775,7 +1919,7 @@ btnDrawUndo.addEventListener('click', () => {
 });
 
 btnDrawGpsPt.addEventListener('click', () => {
-  if (!gpsLastPos) return;
+  if (!gpsLastPos || isRoutingLeg) return;
   addDrawPoint({ lat: gpsLastPos.lat, lng: gpsLastPos.lon });
   map.panTo([gpsLastPos.lat, gpsLastPos.lon], { animate: true });
 });
@@ -1956,7 +2100,7 @@ async function sampleElevationsForPoints(points) {
 }
 
 btnDrawFinish.addEventListener('click', async () => {
-  if (drawNodes.length < 2) return;
+  if (drawNodes.length < 2 || isRoutingLeg) return;
 
   btnDrawFinish.disabled = true;
   btnDrawUndo.disabled = true;
@@ -1974,12 +2118,12 @@ btnDrawFinish.addEventListener('click', async () => {
       `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')} ` +
       `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
-    const usedSnap = drawNodes.some((n) => n.snappedNodeId !== null);
+    const usedSnap = drawNodes.some((n) => n.modeToHere !== 'free');
     const customName = drawNameInput.value.trim();
 
     const route = {
       id: 'draw_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-      name: customName || `${usedSnap ? 'Sendero' : 'Trazo'} ${stamp}`,
+      name: customName || `${usedSnap ? 'Ruta' : 'Trazo'} ${stamp}`,
       createdAt: Date.now(),
       isDrawn: true,
       reversed: false,
@@ -2429,7 +2573,7 @@ function loadRouteToView(route, opts = {}) {
 
   document.getElementById('mDirection').textContent = route.reversed ? 'Invertida' : 'Original';
   document.getElementById('mWptCount').textContent = route.isOsm
-    ? 'Vía OSM'
+    ? 'Sendero OSM'
     : route.isDrawn
     ? 'Trazo manual'
     : `${route.waypoints.length} wpts`;
@@ -2856,7 +3000,7 @@ function fitCurrentRoute() {
 }
 
 /* =========================================================================
-   7. DESCARGA HÍBRIDA (BACKGROUND FETCH + COLA REANUDABLE + ZOOM POR MAPA)
+   7. DESCARGA HÍBRIDA (BACKGROUND FETCH + COLA REANUDABLE + VECTORES OPCIONALES)
    ========================================================================= */
 const layerCheckboxes = {
   topo: document.getElementById('chkLayerTopo'),
@@ -2882,6 +3026,8 @@ const layerBadges = {
   osm: document.getElementById('badgeLayerOsm')
 };
 
+const chkDlTrails = document.getElementById('chkDlTrails');
+const chkDlWaterPois = document.getElementById('chkDlWaterPois');
 const chkBgFetch = document.getElementById('chkBgFetch');
 const bgFetchHint = document.getElementById('bgFetchHint');
 const offlineJobDot = document.getElementById('offlineJobDot');
@@ -2903,7 +3049,6 @@ if (!isBgFetchSupported()) {
   bgFetchHint.textContent = 'No disponible en este navegador (usa pantalla activa + cola reanudable)';
 }
 
-// Inicializar casilla marcada según la capa activa al arrancar
 ['topo', 'sat', 'osm'].forEach((id) => {
   layerCheckboxes[id].checked = id === activeLayerId;
 });
@@ -2980,7 +3125,8 @@ function getDownloadTargetArea() {
       label: `Área seleccionada (${a.kmW.toFixed(1)} × ${a.kmH.toFixed(1)} km)`,
       defaultName: a.name || `Zona ${a.kmW.toFixed(0)}x${a.kmH.toFixed(0)}km`,
       getTiles: (minZ, maxZ) => computeBboxTiles(a, minZ, maxZ),
-      bbox: { south: a.south, west: a.west, north: a.north, east: a.east }
+      bbox: { south: a.south, west: a.west, north: a.north, east: a.east },
+      corridorPoints: null
     };
   }
 
@@ -2999,7 +3145,8 @@ function getDownloadTargetArea() {
       label: `Corredor de ruta: ${currentRoute.name} (${currentRoute.totalDist.toFixed(0)} km)`,
       defaultName: currentRoute.name,
       getTiles: (minZ, maxZ) => computeCorridorTiles(currentRoute, minZ, maxZ),
-      bbox: { south: minLat - 0.03, west: minLon - 0.03, north: maxLat + 0.03, east: maxLon + 0.03 }
+      bbox: { south: minLat - 0.03, west: minLon - 0.03, north: maxLat + 0.03, east: maxLon + 0.03 },
+      corridorPoints: currentRoute.points
     };
   }
 
@@ -3014,7 +3161,8 @@ function getDownloadTargetArea() {
     label: 'Vista actual en pantalla',
     defaultName: 'Zona visible',
     getTiles: (minZ, maxZ) => computeBboxTiles(b, minZ, maxZ),
-    bbox: b
+    bbox: b,
+    corridorPoints: null
   };
 }
 
@@ -3075,7 +3223,9 @@ document.getElementById('btnToggleZonesModal').addEventListener('click', () => {
   });
 });
 
-/* --- Monitoreo de trabajos en segundo plano y cola reanudable --- */
+chkDlTrails.addEventListener('change', () => { if (!downloadController) refreshOfflineModalInfo(); });
+chkDlWaterPois.addEventListener('change', () => { if (!downloadController) refreshOfflineModalInfo(); });
+
 function attachBgFetchProgress(bgReg, jobName) {
   activeBgFetchReg = bgReg;
   const update = () => {
@@ -3105,7 +3255,6 @@ async function syncActiveJobsUI() {
   activeBgFetchReg = null;
   currentPendingJob = null;
 
-  // 1. Verificar si hay una descarga activa en Background Fetch
   if (isBgFetchSupported()) {
     try {
       const swReg = await navigator.serviceWorker.ready;
@@ -3124,7 +3273,6 @@ async function syncActiveJobsUI() {
     }
   }
 
-  // 2. Si no hay 2º plano activo, revisar si hay un trabajo pausado/incompleto en IndexedDB
   if (jobs.length > 0 && !downloadController) {
     const job = jobs[0];
     currentPendingJob = job;
@@ -3147,12 +3295,10 @@ async function syncActiveJobsUI() {
     }
   }
 
-  // 3. Sin trabajos activos ni pendientes
   activeJobBox.classList.add('hidden');
   offlineJobDot.classList.toggle('hidden', !downloadController);
 }
 
-// Escuchar finalización de Background Fetch desde el Service Worker
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('message', async (event) => {
     const data = event.data || {};
@@ -3165,7 +3311,7 @@ if ('serviceWorker' in navigator) {
       if (data.missingCount === 0) {
         showToast(`"${data.name}" listo 100% offline`);
       } else {
-        showToast(`"${data.name}": faltan ${data.missingCount} tiles (toca Reanudar)`);
+        showToast(`"${data.name}": faltan ${data.missingCount} tiles (toca Completar)`);
       }
     } else if (data.type === 'BG_FETCH_ABORTED') {
       activeBgFetchReg = null;
@@ -3181,6 +3327,8 @@ async function refreshOfflineModalInfo() {
 
   const area = getDownloadTargetArea();
   const selectedLayers = getSelectedDownloadLayers();
+  const wantTrails = chkDlTrails.checked;
+  const wantWaterPois = chkDlWaterPois.checked;
   const stats = await getTilesCacheStats();
 
   document.getElementById('offAreaLabel').textContent = area.label;
@@ -3206,7 +3354,7 @@ async function refreshOfflineModalInfo() {
   });
 
   document.getElementById('offExtrasStatus').innerHTML =
-    `Incluye automático: <strong>DEM</strong> (${stats.byLayer.dem.count}) · <strong>Vías</strong> (${osmTrails.length}) · <strong>Ríos</strong> (${osmWater.length}) · <strong>Campings</strong> (${osmPois.length})`;
+    `Guardado: <strong>DEM</strong> (${stats.byLayer.dem.count}) · <strong>Senderos</strong> (${osmTrails.length}) · <strong>Ríos</strong> (${osmWater.length}) · <strong>Campings</strong> (${osmPois.length})`;
 
   const totalMB = (stats.bytes / (1024 * 1024)).toFixed(1);
   const btnPersist = document.getElementById('btnRequestPersist');
@@ -3228,12 +3376,18 @@ async function refreshOfflineModalInfo() {
   } else if (!area.ok) {
     btnStart.disabled = true;
     btnStart.textContent = 'Elige un área en el mapa arriba';
-  } else if (selectedLayers.length === 0) {
+  } else if (selectedLayers.length === 0 && !wantTrails && !wantWaterPois) {
     btnStart.disabled = true;
-    btnStart.textContent = 'Marca al menos un mapa arriba';
+    btnStart.textContent = 'Marca al menos un mapa o capa';
+  } else if (selectedLayers.length === 0) {
+    const parts = [];
+    if (wantTrails) parts.push('Senderos');
+    if (wantWaterPois) parts.push('Ríos/Campings');
+    btnStart.disabled = false;
+    btnStart.textContent = `Descargar solo ${parts.join(' + ')} (~0.5 MB)`;
   } else {
     const demTiles = area.getTiles(DEM_ZOOM, DEM_ZOOM);
-    let estKB = demTiles.length * 35 + 600;
+    let estKB = demTiles.length * 35 + (wantTrails ? 300 : 0) + (wantWaterPois ? 200 : 0);
     const summaryParts = [];
 
     selectedLayers.forEach((id) => {
@@ -3343,7 +3497,6 @@ async function renderZonesList() {
   });
 }
 
-/* --- Ejecución en Primer Plano con Wake Lock + Checkpoints reanudables --- */
 async function runForegroundJob(job) {
   const tasks = job.tasks || [];
   const total = tasks.length;
@@ -3373,7 +3526,6 @@ async function runForegroundJob(job) {
   let doneCount = 0;
   let downloadedBytes = 0;
   const completedKeys = new Set();
-  const failedTasks = [];
 
   const CONCURRENCY = 3;
   let pointer = 0;
@@ -3402,7 +3554,6 @@ async function runForegroundJob(job) {
         }
       } catch (err) {
         if (downloadController.signal.aborted) break;
-        failedTasks.push(item);
       }
 
       doneCount++;
@@ -3411,10 +3562,7 @@ async function runForegroundJob(job) {
       const dlMB = (downloadedBytes / (1024 * 1024)).toFixed(2);
       statusTxt.textContent = `${item.label}: ${doneCount}/${total} (${pct}%) · +${dlMB} MB`;
 
-      // Checkpoint cada 30 cuadrantes para poder reanudar si se cierra Chrome
-      if (doneCount % 30 === 0) {
-        saveCheckpoint().catch(() => {});
-      }
+      if (doneCount % 30 === 0) saveCheckpoint().catch(() => {});
     }
   }
 
@@ -3426,7 +3574,6 @@ async function runForegroundJob(job) {
 
   const remainingTasks = tasks.filter((t) => !completedKeys.has(t.key));
 
-  // Actualizar registro de zona
   if (job.zoneRecord) {
     const curZone = (await idbGet('offline_zones', job.zoneRecord.id)) || job.zoneRecord;
     curZone.bytes = (curZone.bytes || job.existingBytes || 0) + downloadedBytes;
@@ -3457,7 +3604,6 @@ async function runForegroundJob(job) {
   leafletLayers[activeLayerId].redraw();
 }
 
-/* --- Lanzamiento de Background Fetch en Android --- */
 async function launchBackgroundFetchJob(job) {
   const swReg = await navigator.serviceWorker.ready;
   const urls = job.tasks.map((t) => t.url);
@@ -3484,10 +3630,13 @@ document.getElementById('btnRequestPersist').addEventListener('click', async () 
 document.getElementById('btnStartDownload').addEventListener('click', async () => {
   const area = getDownloadTargetArea();
   const selectedLayers = getSelectedDownloadLayers();
-  if (!area.ok || selectedLayers.length === 0) return;
+  const wantTrails = chkDlTrails.checked;
+  const wantWaterPois = chkDlWaterPois.checked;
+
+  if (!area.ok || (selectedLayers.length === 0 && !wantTrails && !wantWaterPois)) return;
 
   if (!navigator.onLine) {
-    showToast('Necesitas conexión para descargar los mapas.');
+    showToast('Necesitas conexión para descargar.');
     return;
   }
 
@@ -3497,22 +3646,46 @@ document.getElementById('btnStartDownload').addEventListener('click', async () =
   const statusTxt = document.getElementById('dlStatusText');
   btnStart.disabled = true;
   statusTxt.classList.remove('hidden');
-  statusTxt.textContent = 'Preparando cuadrantes y descargando senderos/ríos/campings...';
 
-  // 1. Descargar vectores OSM primero (Overpass usa POST, no compatible con BackgroundFetch)
-  try {
-    const bb = area.bbox;
-    await fetchOsmVectorsForBbox(bb.south, bb.west, bb.north, bb.east, null, (cur, tot) => {
-      statusTxt.textContent =
-        tot > 1
-          ? `Descargando vectores OSM (bloque ${cur}/${tot})...`
-          : 'Descargando senderos, calles, ríos y campings...';
-    });
-  } catch (err) {
-    console.warn('Vectores OSM omitidos:', err);
+  let vecNotes = [];
+
+  // 1. Descargar vectores opcionales (livianos, sin calles urbanas, por corredor si hay GPX)
+  if (wantTrails) {
+    statusTxt.textContent = area.corridorPoints
+      ? 'Descargando senderos del corredor...'
+      : 'Descargando senderos de montaña...';
+    try {
+      const cnt = await fetchTrailsForTarget(area, null, (c, t) => {
+        statusTxt.textContent = `Descargando senderos (bloque ${c}/${t})...`;
+      });
+      vecNotes.push(`${cnt} senderos`);
+    } catch (err) {
+      vecNotes.push(err.message === 'RATE_LIMIT' ? 'senderos (límite 429)' : 'senderos omitidos');
+    }
   }
 
-  // 2. Armar lista única de tiles según el zoom elegido por cada mapa + DEM z12
+  if (wantWaterPois) {
+    statusTxt.textContent = 'Descargando ríos, quebradas y campings...';
+    try {
+      const res = await fetchWaterPoisForTarget(area, null, (c, t) => {
+        statusTxt.textContent = `Descargando ríos/campings (bloque ${c}/${t})...`;
+      });
+      vecNotes.push(`${res.water} ríos, ${res.pois} campings`);
+    } catch (err) {
+      vecNotes.push(err.message === 'RATE_LIMIT' ? 'ríos/camp. (límite 429)' : 'ríos/camp. omitidos');
+    }
+  }
+
+  // Si el usuario solo quería vectores (sin mapas base), terminar aquí
+  if (selectedLayers.length === 0) {
+    await refreshOfflineModalInfo();
+    statusTxt.textContent = `Vectores actualizados: ${vecNotes.join(' · ')}.`;
+    showToast('Capas vectoriales actualizadas');
+    return;
+  }
+
+  // 2. Armar lista única de tiles por capa + DEM z12
+  statusTxt.textContent = 'Preparando cuadrantes de mapa...';
   const taskMap = new Map();
   const layerZooms = {};
 
@@ -3542,7 +3715,6 @@ document.getElementById('btnStartDownload').addEventListener('click', async () =
   const allTasks = Array.from(taskMap.values());
   const allKeys = allTasks.map((t) => t.key);
 
-  // 3. Filtrar tiles que ya existen en IndexedDB para no repetir descargas
   const { existingKeys, existingBytes } = await getExistingTileInfo(allKeys);
   const pendingTasks = allTasks.filter((t) => !existingKeys.has(t.key));
 
@@ -3590,21 +3762,21 @@ document.getElementById('btnStartDownload').addEventListener('click', async () =
 
   await idbPut('download_jobs', job);
 
-  // 4. Modo híbrido: intentar Background Fetch si está activado y soportado
+  // 3. Modo híbrido: intentar Background Fetch si está activado y soportado
   if (chkBgFetch.checked && isBgFetchSupported()) {
     try {
       await launchBackgroundFetchJob(job);
-      statusTxt.textContent = 'Descarga enviada a segundo plano (revisa la notificación de Android).';
+      const extra = vecNotes.length ? ` (${vecNotes.join(', ')})` : '';
+      statusTxt.textContent = `Mapas en 2º plano${extra}. Revisa la notificación de Android.`;
       await loadAllVectorsFromIDB();
       await refreshOfflineModalInfo();
       return;
     } catch (err) {
-      console.warn('BackgroundFetch no disponible o rechazado, pasando a primer plano:', err);
+      console.warn('BackgroundFetch no disponible, pasando a primer plano:', err);
       showToast('Usando descarga en pantalla activa (Wake Lock)');
     }
   }
 
-  // 5. Fallback / Modo primer plano con Wake Lock + cola reanudable
   await runForegroundJob(job);
 });
 
@@ -3621,16 +3793,13 @@ btnResumeJob.addEventListener('click', async () => {
     return;
   }
 
-  // Para completar tiles faltantes (ej. rechazados por 429 en 2º plano), usar primer plano regulado
   showToast(`Completando ${job.tasks.length} tiles (pantalla activa)...`);
   await runForegroundJob(job);
 });
 
 btnDiscardJob.addEventListener('click', async () => {
   if (activeBgFetchReg) {
-    try {
-      await activeBgFetchReg.abort();
-    } catch {}
+    try { await activeBgFetchReg.abort(); } catch {}
     activeBgFetchReg = null;
   }
   if (currentPendingJob) {
@@ -4041,7 +4210,6 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
-// Arranque: restaurar vectores, zonas, trabajos pendientes y última ruta
 (async function boot() {
   await loadAllVectorsFromIDB();
   await syncActiveJobsUI();
