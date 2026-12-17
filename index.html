@@ -54,12 +54,12 @@
 
   <!-- Botones flotantes derechos -->
   <div class="map-fabs">
-    <button class="fab" id="btnLayerToggle" title="Mapas, ríos, campings y visibilidad">
+    <button class="fab" id="btnLayerToggle" title="Mapas, senderos, ríos, campings y visibilidad">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
       <span id="layerLabel">TOPO</span>
     </button>
 
-    <button class="fab" id="btnDraw" title="Dibujar ruta con imán en senderos y calles">
+    <button class="fab" id="btnDraw" title="Trazar ruta (BRouter online en calles/senderos o imán offline)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
       <span>TRAZAR</span>
     </button>
@@ -95,7 +95,7 @@
     </div>
   </div>
 
-  <!-- Barra flotante: Dibujo de Polilínea + Imán (Senderos y Calles) -->
+  <!-- Barra flotante: Dibujo de Polilínea + Imán Híbrido (BRouter Online / Senderos Offline) -->
   <div class="floating-bar hidden" id="drawBar">
     <div class="floating-bar-top">
       <div>
@@ -103,7 +103,7 @@
         <div class="draw-hint" id="drawHintText">Toca el mapa para agregar puntos (arrástralos para ajustar)</div>
       </div>
       <div class="draw-top-btns">
-        <button class="btn-draw-snap" id="btnDrawSnap" title="Cambiar modo de imán">✏ Libre</button>
+        <button class="btn-draw-snap" id="btnDrawSnap" title="Alternar BRouter online / Imán offline / Libre">⚡ BRouter</button>
         <button class="btn-draw-gps hidden" id="btnDrawGpsPt" title="Agregar mi posición GPS">+GPS</button>
       </div>
     </div>
@@ -154,10 +154,10 @@
     <div class="pop-divider"></div>
 
     <div>
-      <div class="pop-section-label"><span>Capas destacadas (OSM)</span></div>
+      <div class="pop-section-label"><span>Capas destacadas (offline)</span></div>
       <div class="overlay-grid">
         <button class="overlay-chip" id="btnToggleOsmTrails" data-accent="purple">
-          <span>Senderos/Calles</span>
+          <span>🥾 Senderos</span>
           <small id="cntOsmTrails">0</small>
         </button>
         <button class="overlay-chip" id="btnToggleWater" data-accent="cyan">
@@ -173,7 +173,10 @@
           <small id="cntZones">0</small>
         </button>
       </div>
-      <button class="osm-dl-btn" id="btnDownloadOsmView">⬇ Cargar senderos, ríos y campings aquí</button>
+      <div class="seg-group cols-2">
+        <button class="osm-dl-btn" id="btnDownloadTrailsView">⬇ Senderos aquí</button>
+        <button class="osm-dl-btn" id="btnDownloadWaterPoisView">⬇ Ríos y camp.</button>
+      </div>
     </div>
 
     <div class="pop-divider"></div>
@@ -208,7 +211,7 @@
     <div class="sheet-body">
       <!-- Estado sin ruta -->
       <div class="empty-state" id="emptyState">
-        <p>Carga un archivo <strong>.gpx</strong>, toca un sendero/calle o dibuja tu propia ruta para analizar altimetría, ríos y campings sin señal.</p>
+        <p>Carga un archivo <strong>.gpx</strong>, toca un sendero o dibuja tu propia ruta (en calles o senderos) para analizar altimetría, ríos y campings sin señal.</p>
         <div class="empty-actions">
           <button class="big-cta" id="btnLoadGpxMain">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
@@ -315,7 +318,7 @@
     </div>
   </div>
 
-  <!-- Modal: Descarga Híbrida (Segundo Plano + Reanudable) y Gestión de Zonas -->
+  <!-- Modal: Descarga Híbrida y Gestión de Zonas -->
   <div class="modal-backdrop" id="offlineModal">
     <div class="modal-card">
       <div class="modal-header">
@@ -413,6 +416,24 @@
           </div>
         </div>
 
+        <!-- Capas vectoriales opcionales (sin calles urbanas) -->
+        <div class="seg-group cols-2">
+          <label class="bg-check-row" style="padding:8px 9px;">
+            <input type="checkbox" id="chkDlTrails" checked />
+            <div>
+              <div style="font-size:12px;">Senderos</div>
+              <small>Solo montaña</small>
+            </div>
+          </label>
+          <label class="bg-check-row" style="padding:8px 9px;">
+            <input type="checkbox" id="chkDlWaterPois" checked />
+            <div>
+              <div style="font-size:12px;">Ríos y camp.</div>
+              <small>Agua y refugios</small>
+            </div>
+          </label>
+        </div>
+
         <!-- Opción de segundo plano (Background Fetch) -->
         <label class="bg-check-row" id="bgFetchRow">
           <input type="checkbox" id="chkBgFetch" checked />
@@ -423,7 +444,7 @@
         </label>
 
         <div class="dl-extras-box">
-          <div id="offExtrasStatus">Incluye automático: Altimetría DEM, senderos/calles, ríos y campings.</div>
+          <div id="offExtrasStatus">Altimetría DEM z12 incluida automáticamente.</div>
           <div id="offStorageLine" style="margin-top:4px;">Verificando almacenamiento...</div>
         </div>
 
