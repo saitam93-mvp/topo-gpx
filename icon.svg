@@ -1,15 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0f766e" />
-      <stop offset="100%" stop-color="#064e3b" />
-    </linearGradient>
-  </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)" />
-  <path d="M56 392 L192 178 L272 288 L336 212 L456 392 Z" fill="#14b8a6" opacity="0.35" />
-  <path d="M76 392 L202 194 L276 296 L342 220 L436 392 Z" fill="#f8fafc" />
-  <path d="M202 194 L164 254 L196 244 L214 264 L236 242 Z" fill="#0f766e" opacity="0.2" />
-  <path d="M96 364 Q180 280 256 320 T416 244" fill="none" stroke="#f97316" stroke-width="22" stroke-linecap="round" />
-  <circle cx="96" cy="364" r="18" fill="#10b981" stroke="#ffffff" stroke-width="6" />
-  <circle cx="416" cy="244" r="18" fill="#ef4444" stroke="#ffffff" stroke-width="6" />
+  <rect width="512" height="512" rx="112" fill="#0d5f54"/>
+  <!-- Montañas -->
+  <polygon points="56,392 192,178 276,296 340,214 456,392" fill="#0e7468"/>
+  <polygon points="74,392 202,192 276,296 340,219 438,392" fill="#ffffff"/>
+  <!-- Sombra glaciar izquierda -->
+  <polygon points="202,192 164,252 196,244 214,264 236,240" fill="#cbd5e1"/>
+  <!-- Ruta naranja curva -->
+  <path d="M 96 364 Q 186 284, 266 322 T 416 244" fill="none" stroke="#f97316" stroke-width="24" stroke-linecap="round"/>
+  <!-- Pin A (verde) -->
+  <circle cx="96" cy="364" r="22" fill="#10b981" stroke="#ffffff" stroke-width="7"/>
+  <!-- Pin B (rojo) -->
+  <circle cx="416" cy="244" r="22" fill="#ef4444" stroke="#ffffff" stroke-width="7"/>
 </svg>
