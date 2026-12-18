@@ -1,4 +1,4 @@
-const CACHE_NAME = 'topogpx-shell-v13';
+const CACHE_NAME = 'topogpx-shell-v14';
 const DB_NAME = 'TopoGPX_DB';
 const DB_VERSION = 4;
 

@@ -124,18 +124,26 @@
     <div>
       <div class="pop-section-label"><span>Mapa base</span></div>
       <div class="layer-opts">
+        <button class="layer-opt-btn" data-layer-pick="etopo">
+          <div>
+            <div class="layer-opt-name">Topo Rápido (Esri) ⚡</div>
+            <div class="layer-opt-sub">CDN veloz · relieve y curvas</div>
+          </div>
+          <span class="layer-opt-dot"></span>
+        </button>
+
         <button class="layer-opt-btn" data-layer-pick="topo">
           <div>
-            <div class="layer-opt-name">Topográfico</div>
-            <div class="layer-opt-sub">OpenTopoMap · curvas de nivel</div>
+            <div class="layer-opt-name">OpenTopoMap</div>
+            <div class="layer-opt-sub">Curvas detalladas · servidor lento</div>
           </div>
           <span class="layer-opt-dot"></span>
         </button>
 
         <button class="layer-opt-btn" data-layer-pick="sat">
           <div>
-            <div class="layer-opt-name">Imagen Satelital</div>
-            <div class="layer-opt-sub">Esri · foto aérea real</div>
+            <div class="layer-opt-name">Imagen Satelital ⚡</div>
+            <div class="layer-opt-sub">Esri CDN · foto aérea real</div>
           </div>
           <span class="layer-opt-dot"></span>
         </button>
@@ -143,7 +151,7 @@
         <button class="layer-opt-btn" data-layer-pick="osm">
           <div>
             <div class="layer-opt-name">Estándar (OSM)</div>
-            <div class="layer-opt-sub">OpenStreetMap · caminos</div>
+            <div class="layer-opt-sub">OpenStreetMap · servidor lento</div>
           </div>
           <span class="layer-opt-dot"></span>
         </button>
@@ -363,20 +371,20 @@
 
         <!-- Mapas con selector de zoom independiente -->
         <div class="dl-cards">
-          <div class="dl-card" id="cardDlTopo">
+          <div class="dl-card" id="cardDlEtopo">
             <label class="dl-card-check">
-              <input type="checkbox" id="chkLayerTopo" checked />
+              <input type="checkbox" id="chkLayerEtopo" checked />
               <div class="dl-card-main">
-                <div class="dl-card-title">Topográfico</div>
-                <div class="dl-card-sub">Curvas de nivel (OpenTopo)</div>
+                <div class="dl-card-title">Topo Rápido (Esri) ⚡</div>
+                <div class="dl-card-sub">CDN veloz sin bloqueo · ideal + Senderos</div>
               </div>
             </label>
             <div class="dl-card-right">
-              <select class="dl-zoom-select" id="zoomLayerTopo" aria-label="Zoom Topográfico">
-                <option value="14">z14</option>
-                <option value="15" selected>z15</option>
+              <select class="dl-zoom-select" id="zoomLayerEtopo" aria-label="Zoom Topo Rápido">
+                <option value="14" selected>z14</option>
+                <option value="15">z15</option>
               </select>
-              <span class="dl-status-badge" id="badgeLayerTopo">0 MB</span>
+              <span class="dl-status-badge" id="badgeLayerEtopo">0 MB</span>
             </div>
           </div>
 
@@ -384,8 +392,8 @@
             <label class="dl-card-check">
               <input type="checkbox" id="chkLayerSat" />
               <div class="dl-card-main">
-                <div class="dl-card-title">Imagen Satelital</div>
-                <div class="dl-card-sub">Foto aérea real (Esri)</div>
+                <div class="dl-card-title">Imagen Satelital ⚡</div>
+                <div class="dl-card-sub">CDN veloz · foto aérea real (Esri)</div>
               </div>
             </label>
             <div class="dl-card-right">
@@ -397,12 +405,29 @@
             </div>
           </div>
 
+          <div class="dl-card" id="cardDlTopo">
+            <label class="dl-card-check">
+              <input type="checkbox" id="chkLayerTopo" />
+              <div class="dl-card-main">
+                <div class="dl-card-title">OpenTopoMap</div>
+                <div class="dl-card-sub">Curvas detalladas (servidor lento/429)</div>
+              </div>
+            </label>
+            <div class="dl-card-right">
+              <select class="dl-zoom-select" id="zoomLayerTopo" aria-label="Zoom OpenTopoMap">
+                <option value="14" selected>z14</option>
+                <option value="15">z15</option>
+              </select>
+              <span class="dl-status-badge" id="badgeLayerTopo">0 MB</span>
+            </div>
+          </div>
+
           <div class="dl-card" id="cardDlOsm">
             <label class="dl-card-check">
               <input type="checkbox" id="chkLayerOsm" />
               <div class="dl-card-main">
                 <div class="dl-card-title">Estándar (OSM)</div>
-                <div class="dl-card-sub">Calles y senderos base</div>
+                <div class="dl-card-sub">Calles y caminos (servidor lento/429)</div>
               </div>
             </label>
             <div class="dl-card-right">
@@ -414,6 +439,15 @@
             </div>
           </div>
         </div>
+
+        <!-- Ahorro de cuadrantes con overzoom offline -->
+        <label class="bg-check-row" style="padding:8px 10px;">
+          <input type="checkbox" id="chkFastZooms" checked />
+          <div>
+            <div>Modo rápido (overzoom inteligente) ⚡</div>
+            <small>Salta zooms intermedios y escala tiles locales al acercar sin huecos</small>
+          </div>
+        </label>
 
         <!-- Capas vectoriales opcionales (sin calles urbanas) -->
         <div class="seg-group cols-2">

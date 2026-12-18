@@ -1,5 +1,5 @@
 /* =========================================================================
-   TopoGPX Offline — v13
+   TopoGPX Offline — v14
    PWA instalable 100% offline para Android (Leaflet 1.9.4 + Chart.js 4.4.1)
    ========================================================================= */
 
@@ -13,14 +13,32 @@
   const DB_VERSION = 4;
 
   const TILE_LAYERS = {
+    etopo: {
+      id: 'etopo',
+      name: 'Topo Rápido (Esri)',
+      short: 'ETOPO',
+      minZoom: 11,
+      maxNativeZoom: 17,
+      maxZoom: 18,
+      avgBytes: 24000,
+      fastCdn: true,
+      concurrency: 8,
+      delayMs: 0,
+      attribution: '© Esri World Topo Map',
+      // Nota: ArcGIS World Topo usa {z}/{y}/{x}
+      url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/${z}/${y}/${x}`
+    },
     topo: {
       id: 'topo',
-      name: 'Topográfico',
+      name: 'OpenTopoMap',
       short: 'TOPO',
       minZoom: 11,
       maxNativeZoom: 15,
       maxZoom: 17,
       avgBytes: 36000,
+      fastCdn: false,
+      concurrency: 2,
+      delayMs: 140,
       attribution: '© OpenTopoMap (CC-BY-SA) · © OpenStreetMap',
       url: (z, x, y) => `https://${['a', 'b', 'c'][(x + y) % 3]}.tile.opentopomap.org/${z}/${x}/${y}.png`
     },
@@ -32,6 +50,9 @@
       maxNativeZoom: 17,
       maxZoom: 18,
       avgBytes: 26000,
+      fastCdn: true,
+      concurrency: 8,
+      delayMs: 0,
       attribution: '© Esri World Imagery',
       // Nota: ArcGIS World Imagery usa {z}/{y}/{x}
       url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`
@@ -44,6 +65,9 @@
       maxNativeZoom: 18,
       maxZoom: 19,
       avgBytes: 22000,
+      fastCdn: false,
+      concurrency: 2,
+      delayMs: 120,
       attribution: '© OpenStreetMap contributors',
       url: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`
     }
@@ -78,6 +102,8 @@
   const OFF_ROUTE_M = 50;
   const MAX_AREA_KM = 210;
   const CHECKPOINT_TILES = 30;
+  const TILE_TIMEOUT_MS = 8000;
+  const OVERPASS_TIMEOUT_MS = 38000;
 
   /* -----------------------------------------------------------------------
      2. ESTADO GLOBAL
@@ -87,7 +113,7 @@
     swReg: null,
     map: null,
     baseTileLayers: {},
-    activeLayerId: localStorage.getItem('topogpx_layer') || 'topo',
+    activeLayerId: localStorage.getItem('topogpx_layer') || 'etopo',
     theme: localStorage.getItem('topogpx_theme') || 'light',
 
     // Rutas y análisis
@@ -277,6 +303,10 @@
     btnPickAreaMap: $('btnPickAreaMap'),
     btnUseRouteArea: $('btnUseRouteArea'),
     offZoneNameInput: $('offZoneNameInput'),
+    cardDlEtopo: $('cardDlEtopo'),
+    chkLayerEtopo: $('chkLayerEtopo'),
+    zoomLayerEtopo: $('zoomLayerEtopo'),
+    badgeLayerEtopo: $('badgeLayerEtopo'),
     cardDlTopo: $('cardDlTopo'),
     chkLayerTopo: $('chkLayerTopo'),
     zoomLayerTopo: $('zoomLayerTopo'),
@@ -289,6 +319,7 @@
     chkLayerOsm: $('chkLayerOsm'),
     zoomLayerOsm: $('zoomLayerOsm'),
     badgeLayerOsm: $('badgeLayerOsm'),
+    chkFastZooms: $('chkFastZooms'),
     chkDlTrails: $('chkDlTrails'),
     chkDlWaterPois: $('chkDlWaterPois'),
     bgFetchRow: $('bgFetchRow'),
@@ -995,10 +1026,46 @@
   }
 
   /* -----------------------------------------------------------------------
-     9. CAPA DE TILES OFFLINE PARA LEAFLET
+     9. CAPA DE TILES OFFLINE PARA LEAFLET (CON OVERZOOM DESDE TILE PADRE)
      ----------------------------------------------------------------------- */
   const TRANSPARENT_PX =
     'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
+  // Busca un tile padre guardado en IndexedDB (hasta 4 niveles arriba) y lo recorta/escala
+  async function renderParentFallbackTile(layerId, z, x, y) {
+    if (!state.db) return null;
+    for (let dz = 1; dz <= 4; dz++) {
+      const pz = z - dz;
+      if (pz < 9) break;
+      const scale = 1 << dz;
+      const px = Math.floor(x / scale);
+      const py = Math.floor(y / scale);
+      const pKey = `${layerId}/${pz}/${px}/${py}`;
+      if (state.tileSizeMap.size > 0 && !state.tileSizeMap.has(pKey)) continue;
+      try {
+        const rec = await idbGet('tiles', pKey);
+        if (!rec || !rec.blob) continue;
+        const bmp = await createImageBitmap(rec.blob);
+        const canvas = document.createElement('canvas');
+        canvas.width = 256;
+        canvas.height = 256;
+        const ctx = canvas.getContext('2d');
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        const sw = bmp.width / scale;
+        const sh = bmp.height / scale;
+        const sx = (x - px * scale) * sw;
+        const sy = (y - py * scale) * sh;
+        ctx.drawImage(bmp, sx, sy, sw, sh, 0, 0, 256, 256);
+        bmp.close();
+
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+        if (blob) return URL.createObjectURL(blob);
+        return canvas.toDataURL('image/png');
+      } catch {}
+    }
+    return null;
+  }
 
   const OfflineTileLayer = L.TileLayer.extend({
     initialize(layerCfg, options) {
@@ -1019,19 +1086,42 @@
       const z = this._getZoomForUrl();
       const x = coords.x;
       const y = coords.y;
-      const key = `${this.layerCfg.id}/${z}/${x}/${y}`;
+      const layerId = this.layerCfg.id;
+      const key = `${layerId}/${z}/${x}/${y}`;
+
+      const showFallbackOrBlank = () => {
+        renderParentFallbackTile(layerId, z, x, y)
+          .then((fallbackUrl) => {
+            if (!fallbackUrl) {
+              tile.src = TRANSPARENT_PX;
+              done(null, tile);
+              return;
+            }
+            const isObjUrl = fallbackUrl.startsWith('blob:');
+            tile.onload = () => {
+              if (isObjUrl) URL.revokeObjectURL(fallbackUrl);
+              done(null, tile);
+            };
+            tile.onerror = () => {
+              if (isObjUrl) URL.revokeObjectURL(fallbackUrl);
+              tile.src = TRANSPARENT_PX;
+              done(null, tile);
+            };
+            tile.src = fallbackUrl;
+          })
+          .catch(() => {
+            tile.src = TRANSPARENT_PX;
+            done(null, tile);
+          });
+      };
 
       const loadOnline = () => {
         if (!navigator.onLine) {
-          tile.src = TRANSPARENT_PX;
-          done(null, tile);
+          showFallbackOrBlank();
           return;
         }
         tile.onload = () => done(null, tile);
-        tile.onerror = () => {
-          tile.src = TRANSPARENT_PX;
-          done(null, tile);
-        };
+        tile.onerror = () => showFallbackOrBlank();
         tile.src = this.layerCfg.url(z, x, y);
       };
 
@@ -1080,7 +1170,7 @@
     }
 
     if (!state.baseTileLayers[state.activeLayerId]) {
-      state.activeLayerId = 'topo';
+      state.activeLayerId = 'etopo';
     }
     state.baseTileLayers[state.activeLayerId].addTo(state.map);
 
@@ -2244,23 +2334,29 @@
     let lastErr = null;
     for (let attempt = 0; attempt < 3; attempt++) {
       const endpoint = OVERPASS_ENDPOINTS[attempt % OVERPASS_ENDPOINTS.length];
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), OVERPASS_TIMEOUT_MS);
       try {
         const res = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-          body: 'data=' + encodeURIComponent(ql)
+          body: 'data=' + encodeURIComponent(ql),
+          signal: ctrl.signal
         });
+        clearTimeout(timer);
         if (res.status === 429 || res.status === 504 || res.status === 503) {
-          const waitMs = 2800 * (attempt + 1);
-          if (onStatus) onStatus(`Overpass ocupado (${res.status}), reintentando en ${Math.round(waitMs / 1000)}s...`);
+          const waitMs = 2500 * (attempt + 1);
+          if (onStatus) onStatus(`Overpass ocupado (${res.status}), cambiando espejo en ${Math.round(waitMs / 1000)}s...`);
           await sleep(waitMs);
           continue;
         }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return await res.json();
       } catch (err) {
+        clearTimeout(timer);
         lastErr = err;
-        await sleep(1800 * (attempt + 1));
+        if (onStatus && attempt < 2) onStatus('Espejo Overpass lento, probando servidor alterno...');
+        await sleep(1400 * (attempt + 1));
       }
     }
     throw lastErr || new Error('Overpass no respondió (429/timeout)');
@@ -2500,6 +2596,155 @@
 
     await loadAllVectorCaches();
     return { waterCount, poiCount };
+  }
+
+  // Consulta unificada (senderos de montaña + ríos + campings/agua) en una sola pasada anti-429
+  async function downloadOsmCombinedForArea(areaSpec, onStatus) {
+    if (!navigator.onLine) throw new Error('Necesitas internet para descargar vectores');
+    const queries = [];
+
+    const buildUnified = (areaExpr) =>
+      `[out:json][timeout:45];` +
+      `(` +
+      `way["highway"~"^(path|footway|track|bridleway|steps)$"](${areaExpr});` +
+      `relation["route"~"^(hiking|foot)$"](${areaExpr});` +
+      `way["waterway"~"^(river|stream|brook|canal)$"](${areaExpr});` +
+      `node["tourism"~"^(camp_site|alpine_hut|wilderness_hut|shelter)$"](${areaExpr});` +
+      `way["tourism"~"^(camp_site|alpine_hut|wilderness_hut|shelter)$"](${areaExpr});` +
+      `node["amenity"~"^(drinking_water|shelter|water_point)$"](${areaExpr});` +
+      `node["natural"="spring"](${areaExpr});` +
+      `node["backcountry"="yes"](${areaExpr});` +
+      `);` +
+      `out center; (._;>;); out body;`;
+
+    if (areaSpec.mode === 'route' && state.activeRoute) {
+      const chunks = sampleRouteAroundChunks(state.activeRoute.points, 1.6, 55);
+      for (const polyStr of chunks) queries.push(buildUnified(`around:2500,${polyStr}`));
+    } else {
+      const rawBlocks = splitBboxIntoBlocks(areaSpec.bbox, 0.36);
+      const blocks = (areaSpec.polygon && areaSpec.polygon.length >= 3)
+        ? rawBlocks.filter((b) => rectIntersectsPolygon(b, areaSpec.polygon))
+        : rawBlocks;
+      for (const b of blocks) {
+        queries.push(
+          buildUnified(`${b.south.toFixed(4)},${b.west.toFixed(4)},${b.north.toFixed(4)},${b.east.toFixed(4)}`)
+        );
+      }
+    }
+
+    let trailsCount = 0;
+    let waterCount = 0;
+    let poiCount = 0;
+
+    for (let qIdx = 0; qIdx < queries.length; qIdx++) {
+      if (onStatus) onStatus(`Descargando senderos, ríos y campings (${qIdx + 1}/${queries.length})...`);
+      const json = await fetchOverpassWithRetry(queries[qIdx], onStatus);
+      const nodes = new Map();
+      const hikingWayIds = new Set();
+
+      for (const el of json.elements || []) {
+        if (el.type === 'node') nodes.set(el.id, [el.lat, el.lon]);
+        else if (el.type === 'relation' && Array.isArray(el.members)) {
+          for (const m of el.members) {
+            if (m.type === 'way') hikingWayIds.add(m.ref);
+          }
+        }
+      }
+
+      const trailBatch = [];
+      const waterBatch = [];
+      const poiBatch = [];
+
+      for (const el of json.elements || []) {
+        const tags = el.tags || {};
+
+        if (el.type === 'way' && Array.isArray(el.nodes) && el.nodes.length >= 2) {
+          const hw = tags.highway || '';
+          const isHikingRoute = hikingWayIds.has(el.id);
+
+          if ((MOUNTAIN_HIGHWAYS.has(hw) || isHikingRoute) && !URBAN_HIGHWAYS.has(hw)) {
+            const coords = [];
+            for (const nid of el.nodes) {
+              const c = nodes.get(nid);
+              if (c) coords.push(c);
+            }
+            if (coords.length >= 2) {
+              trailBatch.push({
+                id: `way_${el.id}`,
+                name: tags.name || tags.ref || '',
+                highway: hw || 'path',
+                sacScale: tags.sac_scale || '',
+                isHikingRoute,
+                coords,
+                bbox: computeCoordsBbox(coords)
+              });
+            }
+          }
+
+          if (tags.waterway) {
+            const coords = [];
+            for (const nid of el.nodes) {
+              const c = nodes.get(nid);
+              if (c) coords.push(c);
+            }
+            if (coords.length >= 2) {
+              waterBatch.push({
+                id: `water_${el.id}`,
+                name: tags.name || '',
+                waterway: tags.waterway,
+                coords,
+                bbox: computeCoordsBbox(coords)
+              });
+            }
+          }
+        }
+
+        if (tags.tourism || tags.amenity || tags.natural === 'spring' || tags.backcountry === 'yes') {
+          const lat = el.type === 'node' ? el.lat : el.center?.lat;
+          const lon = el.type === 'node' ? el.lon : el.center?.lon;
+          if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+          const isWater =
+            tags.natural === 'spring' ||
+            tags.amenity === 'drinking_water' ||
+            tags.amenity === 'water_point';
+          const kindMap = {
+            camp_site: 'Camping',
+            alpine_hut: 'Refugio de montaña',
+            wilderness_hut: 'Refugio rústico',
+            shelter: 'Refugio / Vivac',
+            drinking_water: 'Agua potable',
+            water_point: 'Punto de agua',
+            spring: 'Vertiente natural'
+          };
+          const rawKind = tags.natural === 'spring' ? 'spring' : (tags.tourism || tags.amenity || 'camp_site');
+          poiBatch.push({
+            id: `poi_${el.type}_${el.id}`,
+            name: tags.name || kindMap[rawKind] || 'Punto de interés',
+            category: isWater ? 'water' : 'camp',
+            kind: kindMap[rawKind] || rawKind,
+            lat,
+            lon
+          });
+        }
+      }
+
+      if (trailBatch.length) {
+        await idbPutBatch('osm_trails', trailBatch);
+        trailsCount += trailBatch.length;
+      }
+      if (waterBatch.length) {
+        await idbPutBatch('osm_water', waterBatch);
+        waterCount += waterBatch.length;
+      }
+      if (poiBatch.length) {
+        await idbPutBatch('osm_pois', poiBatch);
+        poiCount += poiBatch.length;
+      }
+      if (qIdx < queries.length - 1) await sleep(850);
+    }
+
+    await loadAllVectorCaches();
+    return { trailsCount, waterCount, poiCount };
   }
 
   function getCurrentMapViewAreaSpec() {
@@ -3256,18 +3501,31 @@
 
   function getSelectedLayerConfigs() {
     const cfgs = [];
-    if (dom.chkLayerTopo.checked) cfgs.push({ id: 'topo', maxZoom: Number(dom.zoomLayerTopo.value) });
-    if (dom.chkLayerSat.checked)  cfgs.push({ id: 'sat',  maxZoom: Number(dom.zoomLayerSat.value) });
-    if (dom.chkLayerOsm.checked)  cfgs.push({ id: 'osm',  maxZoom: Number(dom.zoomLayerOsm.value) });
+    if (dom.chkLayerEtopo.checked) cfgs.push({ id: 'etopo', maxZoom: Number(dom.zoomLayerEtopo.value) });
+    if (dom.chkLayerSat.checked)   cfgs.push({ id: 'sat',   maxZoom: Number(dom.zoomLayerSat.value) });
+    if (dom.chkLayerTopo.checked)  cfgs.push({ id: 'topo',  maxZoom: Number(dom.zoomLayerTopo.value) });
+    if (dom.chkLayerOsm.checked)   cfgs.push({ id: 'osm',   maxZoom: Number(dom.zoomLayerOsm.value) });
     return cfgs;
   }
 
-  // Genera lista de tiles (corredor GPX, polígono exacto con intersección tile-polígono, o rectángulo)
+  function getZoomLevelsForLayer(layerId, maxZoom, fastZooms) {
+    if (fastZooms) {
+      // Con overzoom offline desde tile padre, basta descargar z12 y z14 (+ z15 si se pide)
+      return maxZoom >= 15 ? [12, 14, 15] : [12, 14];
+    }
+    const minZ = TILE_LAYERS[layerId].minZoom;
+    const zs = [];
+    for (let z = minZ; z <= maxZoom; z++) zs.push(z);
+    return zs;
+  }
+
+  // Genera lista de tiles (corredor GPX optimizado, polígono exacto o rectángulo)
   function computeTilePlan(areaSpec, layerConfigs) {
     const tasks = [];
     const seenKeys = new Set();
-    const countsByLayer = { topo: 0, sat: 0, osm: 0, dem: 0 };
+    const countsByLayer = { etopo: 0, topo: 0, sat: 0, osm: 0, dem: 0 };
     let estTotalBytes = 0;
+    const fastZooms = Boolean(dom.chkFastZooms?.checked);
 
     const addTile = (layerId, z, x, y) => {
       const maxIdx = Math.pow(2, z) - 1;
@@ -3335,10 +3593,12 @@
     };
 
     for (const lc of layerConfigs) {
-      const minZ = TILE_LAYERS[lc.id].minZoom;
-      for (let z = minZ; z <= lc.maxZoom; z++) {
+      const zLevels = getZoomLevelsForLayer(lc.id, lc.maxZoom, fastZooms);
+      for (const z of zLevels) {
         if (areaSpec.mode === 'route' && state.activeRoute) {
-          addCorridorForZoom(lc.id, z, 1);
+          // En z15 padTiles=0 cubre ~1 km alrededor del track sin multiplicar x9
+          const pad = z >= 15 ? 0 : 1;
+          addCorridorForZoom(lc.id, z, pad);
         } else {
           addBboxOrPolyForZoom(lc.id, z, 0);
         }
@@ -3385,7 +3645,7 @@
   }
 
   function updateLayerSavedBadges() {
-    const totals = { topo: 0, sat: 0, osm: 0, dem: 0 };
+    const totals = { etopo: 0, topo: 0, sat: 0, osm: 0, dem: 0 };
     for (const [key, sz] of state.tileSizeMap.entries()) {
       const prefix = key.split('/')[0];
       if (totals[prefix] !== undefined) totals[prefix] += sz;
@@ -3395,17 +3655,20 @@
       el.textContent = formatBytes(bytes);
       el.classList.toggle('saved', bytes > 0);
     };
+    setBadge(dom.badgeLayerEtopo, totals.etopo);
     setBadge(dom.badgeLayerTopo, totals.topo);
     setBadge(dom.badgeLayerSat, totals.sat);
     setBadge(dom.badgeLayerOsm, totals.osm);
   }
 
   function refreshOfflineEstimateUI() {
+    dom.cardDlEtopo.classList.toggle('checked', dom.chkLayerEtopo.checked);
     dom.cardDlTopo.classList.toggle('checked', dom.chkLayerTopo.checked);
     dom.cardDlSat.classList.toggle('checked', dom.chkLayerSat.checked);
     dom.cardDlOsm.classList.toggle('checked', dom.chkLayerOsm.checked);
 
     updateLayerSavedBadges();
+    updateBgFetchCheckboxUI();
 
     const spec = getSelectedOfflineAreaSpec();
     dom.offAreaLabel.textContent = spec.label;
@@ -3443,14 +3706,22 @@
     return Boolean(state.swReg && 'backgroundFetch' in state.swReg);
   }
 
+  function selectedLayersIncludeSlowServer() {
+    return getSelectedLayerConfigs().some((lc) => !TILE_LAYERS[lc.id]?.fastCdn);
+  }
+
   function updateBgFetchCheckboxUI() {
     const ok = isBgFetchSupported();
+    const hasSlow = selectedLayersIncludeSlowServer();
     dom.chkBgFetch.disabled = !ok;
     if (!ok) {
       dom.chkBgFetch.checked = false;
       dom.bgFetchHint.textContent = 'No disponible en este navegador; usará cola reanudable con pantalla activa';
+    } else if (hasSlow) {
+      dom.bgFetchHint.textContent =
+        '⚠ OpenTopo/OSM limitan 2° plano: se usará cola regulada (pantalla activa) para evitar bloqueos';
     } else {
-      dom.bgFetchHint.textContent = 'Muestra notificación nativa; puedes bloquear la pantalla';
+      dom.bgFetchHint.textContent = 'Muestra notificación nativa; puedes bloquear la pantalla (CDN rápido)';
     }
   }
 
@@ -3562,12 +3833,13 @@
     dom.dlStatusText.classList.remove('hidden');
     dom.btnStartDownload.disabled = true;
 
-    // 1) Vectores Overpass opcionales (rápidos, en primer plano antes de tiles)
+    // 1) Vectores Overpass opcionales (consulta unificada en 1 sola pasada cuando ambos están activos)
     try {
-      if (wantTrails) {
+      if (wantTrails && wantWaterPois) {
+        await downloadOsmCombinedForArea(spec, (msg) => { dom.dlStatusText.textContent = msg; });
+      } else if (wantTrails) {
         await downloadOsmTrailsForArea(spec, (msg) => { dom.dlStatusText.textContent = msg; });
-      }
-      if (wantWaterPois) {
+      } else if (wantWaterPois) {
         await downloadOsmWaterPoisForArea(spec, (msg) => { dom.dlStatusText.textContent = msg; });
       }
     } catch (err) {
@@ -3625,8 +3897,11 @@
       updatedAt: Date.now()
     };
 
-    // 2) Intentar Background Fetch si está activo y soportado
-    if (dom.chkBgFetch.checked && isBgFetchSupported()) {
+    // 2) Intentar Background Fetch solo para servidores CDN rápidos (Esri/AWS) sin rate-limit agresivo
+    const hasSlowTasks = plan.missingTasks.some(
+      (t) => t.layerId !== 'dem' && !TILE_LAYERS[t.layerId]?.fastCdn
+    );
+    if (dom.chkBgFetch.checked && isBgFetchSupported() && !hasSlowTasks) {
       try {
         job.status = 'bg_running';
         await idbPut('download_jobs', job);
@@ -3658,6 +3933,22 @@
     await runForegroundDownloadJob(job);
   }
 
+  async function fetchTileWithTimeout(url, timeoutMs = TILE_TIMEOUT_MS) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { signal: ctrl.signal });
+      if (!res.ok) return { ok: false, status: res.status };
+      const blob = await res.blob();
+      if (!blob || blob.size === 0) return { ok: false, status: 0 };
+      return { ok: true, status: res.status, blob };
+    } catch {
+      return { ok: false, status: 0 };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function runForegroundDownloadJob(job) {
     if (state.isDownloadingFg || !job || !job.tasks || job.tasks.length === 0) return;
     state.isDownloadingFg = true;
@@ -3671,13 +3962,21 @@
 
     await acquireWakeLock();
 
-    const queue = job.tasks.slice();
-    const total = queue.length;
+    // Separar tiles CDN rápidos (Esri / AWS DEM: 8 workers) vs servidores limitados (OpenTopo / OSM: 2 workers)
+    const isFastTask = (t) => t.layerId === 'dem' || Boolean(TILE_LAYERS[t.layerId]?.fastCdn);
+    const fastQueue = job.tasks.filter(isFastTask);
+    const slowQueue = job.tasks.filter((t) => !isFastTask(t));
+    const orderedQueue = fastQueue.concat(slowQueue);
+
+    const total = orderedQueue.length;
     let processed = 0;
     let okCount = 0;
     let failTasks = [];
     let batchBuffer = [];
     let batchBytes = 0;
+    let slowBackoffMs = 140;
+    const startedAt = Date.now();
+    const doneKeys = new Set();
 
     const flushCheckpoint = async () => {
       if (batchBuffer.length > 0) {
@@ -3687,7 +3986,7 @@
         batchBuffer = [];
         batchBytes = 0;
       }
-      const remaining = queue.slice(cursor).concat(failTasks);
+      const remaining = orderedQueue.filter((t) => !doneKeys.has(t.key) && !state.tileSizeMap.has(t.key));
       job.tasks = remaining;
       job.updatedAt = Date.now();
       await idbPut('download_jobs', job);
@@ -3701,54 +4000,80 @@
       }
     };
 
-    let cursor = 0;
-    const CONCURRENCY = 4;
-
-    const worker = async () => {
-      while (!state.downloadAborted) {
-        const idx = cursor++;
-        if (idx >= queue.length) break;
-        const task = queue[idx];
-
-        if (state.tileSizeMap.has(task.key)) {
-          processed++;
-          continue;
-        }
-
-        let saved = false;
-        for (let tries = 0; tries < 2 && !saved && !state.downloadAborted; tries++) {
-          try {
-            const res = await fetch(task.url);
-            if (res.ok) {
-              const blob = await res.blob();
-              if (blob && blob.size > 0) {
-                batchBuffer.push({ key: task.key, layerId: task.layerId, blob, size: blob.size });
-                batchBytes += blob.size;
-                okCount++;
-                saved = true;
-              }
-            } else if (res.status === 429) {
-              await sleep(1200);
-            }
-          } catch {
-            await sleep(400);
-          }
-        }
-        if (!saved && !state.downloadAborted) failTasks.push(task);
-
-        processed++;
-        const pct = Math.round((processed / total) * 100);
-        dom.dlProgressFill.style.width = `${pct}%`;
-        dom.dlStatusText.textContent =
-          `Descargando: ${processed}/${total} (${pct}%) · ${formatBytes((job.savedBytes || 0) + batchBytes)}`;
-
-        if (batchBuffer.length >= CHECKPOINT_TILES) {
-          await flushCheckpoint();
-        }
-      }
+    const updateProgressLine = (phaseLabel) => {
+      const pct = Math.round((processed / total) * 100);
+      const elapsedSec = Math.max(0.5, (Date.now() - startedAt) / 1000);
+      const rate = processed / elapsedSec;
+      const remSec = rate > 0.1 ? Math.round((total - processed) / rate) : 0;
+      const etaTxt = remSec > 60
+        ? `~${Math.floor(remSec / 60)}m ${remSec % 60}s`
+        : remSec > 0 ? `~${remSec}s` : '';
+      dom.dlProgressFill.style.width = `${pct}%`;
+      dom.dlStatusText.textContent =
+        `${phaseLabel}: ${processed}/${total} (${pct}%) · ${rate.toFixed(1)} t/s` +
+        (etaTxt ? ` · ${etaTxt}` : '') +
+        ` · ${formatBytes((job.savedBytes || 0) + batchBytes)}`;
     };
 
-    await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()));
+    const runPhase = async (phaseQueue, concurrency, politeDelay, phaseLabel) => {
+      if (phaseQueue.length === 0 || state.downloadAborted) return;
+      let cursor = 0;
+      const worker = async () => {
+        while (!state.downloadAborted) {
+          const idx = cursor++;
+          if (idx >= phaseQueue.length) break;
+          const task = phaseQueue[idx];
+
+          if (state.tileSizeMap.has(task.key)) {
+            doneKeys.add(task.key);
+            processed++;
+            updateProgressLine(phaseLabel);
+            continue;
+          }
+
+          let saved = false;
+          for (let tries = 0; tries < 2 && !saved && !state.downloadAborted; tries++) {
+            const res = await fetchTileWithTimeout(task.url, TILE_TIMEOUT_MS);
+            if (res.ok && res.blob) {
+              batchBuffer.push({ key: task.key, layerId: task.layerId, blob: res.blob, size: res.blob.size });
+              batchBytes += res.blob.size;
+              doneKeys.add(task.key);
+              okCount++;
+              saved = true;
+              if (politeDelay && slowBackoffMs > 140) {
+                slowBackoffMs = Math.max(140, slowBackoffMs - 25);
+              }
+            } else if (res.status === 429 || res.status === 503) {
+              slowBackoffMs = Math.min(900, slowBackoffMs + 180);
+              await sleep(1400 + slowBackoffMs);
+            } else {
+              await sleep(300);
+            }
+          }
+
+          if (!saved && !state.downloadAborted) failTasks.push(task);
+
+          processed++;
+          updateProgressLine(phaseLabel);
+
+          if (batchBuffer.length >= CHECKPOINT_TILES) {
+            await flushCheckpoint();
+          }
+
+          if (politeDelay && !state.downloadAborted) {
+            await sleep(slowBackoffMs);
+          }
+        }
+      };
+
+      await Promise.all(Array.from({ length: Math.min(concurrency, phaseQueue.length) }, () => worker()));
+    };
+
+    // Fase 1: Servidores CDN rápidos a 8 conexiones simultáneas
+    await runPhase(fastQueue, 8, false, 'CDN rápido');
+    // Fase 2: Servidores comunitarios (OpenTopo / OSM) a 2 conexiones reguladas para evitar 429
+    await runPhase(slowQueue, 2, true, 'Regulado');
+
     await flushCheckpoint();
     await releaseWakeLock();
 
@@ -4208,9 +4533,9 @@
     });
 
     [
-      dom.chkLayerTopo, dom.chkLayerSat, dom.chkLayerOsm,
-      dom.zoomLayerTopo, dom.zoomLayerSat, dom.zoomLayerOsm,
-      dom.chkDlTrails, dom.chkDlWaterPois
+      dom.chkLayerEtopo, dom.chkLayerTopo, dom.chkLayerSat, dom.chkLayerOsm,
+      dom.zoomLayerEtopo, dom.zoomLayerTopo, dom.zoomLayerSat, dom.zoomLayerOsm,
+      dom.chkFastZooms, dom.chkDlTrails, dom.chkDlWaterPois
     ].forEach((el) => el.addEventListener('change', refreshOfflineEstimateUI));
 
     dom.btnRequestPersist.addEventListener('click', () => ensurePersistentStorage(true));

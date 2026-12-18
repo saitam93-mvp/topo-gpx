@@ -878,7 +878,7 @@ html, body {
   cursor: pointer;
 }
 
-.dl-cards { display: flex; flex-direction: column; gap: 7px; }
+.dl-cards { display: flex; flex-direction: column; gap: 6px; }
 
 .dl-card {
   display: flex;
