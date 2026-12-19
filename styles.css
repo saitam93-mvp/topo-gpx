@@ -281,7 +281,7 @@ html, body {
 
 .draw-stats { font-size: 13px; font-weight: 700; line-height: 1.25; }
 .draw-hint { font-size: 11px; font-weight: 500; color: var(--text-muted); margin-top: 2px; }
-.draw-top-btns { display: flex; gap: 6px; flex-shrink: 0; }
+.draw-top-btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; flex-shrink: 0; max-width: 58%; }
 
 .btn-draw-snap {
   height: 30px;
@@ -762,7 +762,7 @@ html, body {
 #sliderB::-webkit-slider-thumb { background: var(--point-b); }
 #sliderB::-moz-range-thumb { background: var(--point-b); }
 
-.sheet-actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-top: 6px; }
+.sheet-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-top: 6px; }
 
 .btn-secondary {
   height: 38px;
@@ -1289,4 +1289,17 @@ html, body {
   align-items: center;
   justify-content: center;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.42);
+}
+
+/* Botón de edición de ruta en el panel inferior */
+.btn-edit-route {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(249, 115, 22, 0.08);
+}
+
+.btn-draw-snap.copy-mode {
+  border-color: var(--accent);
+  background: rgba(249, 115, 22, 0.14);
+  color: var(--accent);
 }

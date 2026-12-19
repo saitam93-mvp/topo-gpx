@@ -94,23 +94,25 @@
     </div>
   </div>
 
-  <!-- Barra flotante: Dibujo de Polilínea + Imán Híbrido (BRouter Online / Senderos Offline) -->
+  <!-- Barra flotante: Dibujo y Edición de Rutas + Imán Híbrido (BRouter / Offline / Libre) -->
   <div class="floating-bar hidden" id="drawBar">
     <div class="floating-bar-top">
-      <div>
+      <div style="min-width:0;flex:1;">
         <div class="draw-stats" id="drawStatsText">0 puntos · 0.00 km</div>
         <div class="draw-hint" id="drawHintText">Toca el mapa para agregar puntos (arrástralos para ajustar)</div>
       </div>
       <div class="draw-top-btns">
-        <button class="btn-draw-snap" id="btnDrawSnap" title="Alternar BRouter online / Imán offline / Libre">⚡ BRouter</button>
-        <button class="btn-draw-gps hidden" id="btnDrawGpsPt" title="Agregar mi posición GPS">+GPS</button>
+        <button class="btn-draw-snap" id="btnDrawSnap" type="button" title="Alternar BRouter online / Imán offline / Libre">⚡ BRouter</button>
+        <button class="btn-draw-snap hidden" id="btnDrawClearMid" type="button" title="Vaciar puntos intermedios entre A y B">Limpiar</button>
+        <button class="btn-draw-snap hidden" id="btnDrawSaveMode" type="button" title="Alternar entre sobrescribir ruta actual o guardar como copia">Sobrescribir</button>
+        <button class="btn-draw-gps hidden" id="btnDrawGpsPt" type="button" title="Agregar mi posición GPS">+GPS</button>
       </div>
     </div>
     <input type="text" id="drawNameInput" class="text-input" placeholder="Nombre del sendero (opcional)" maxlength="60" />
     <div class="draw-bar-actions">
-      <button class="btn-draw-sec" id="btnDrawCancel">Cancelar</button>
-      <button class="btn-draw-sec" id="btnDrawUndo" disabled>↩ Deshacer</button>
-      <button class="btn-draw-finish" id="btnDrawFinish" disabled>✓ Ver altimetría</button>
+      <button class="btn-draw-sec" id="btnDrawCancel" type="button">Cancelar</button>
+      <button class="btn-draw-sec" id="btnDrawUndo" type="button" disabled>↩ Deshacer</button>
+      <button class="btn-draw-finish" id="btnDrawFinish" type="button" disabled>✓ Ver altimetría</button>
     </div>
   </div>
 
@@ -300,9 +302,10 @@
         </div>
 
         <div class="sheet-actions">
-          <button class="btn-secondary" id="btnResetSelection">Ruta total</button>
+          <button class="btn-secondary" id="btnResetSelection">Total</button>
           <button class="btn-secondary" id="btnZoomSegment">Zoom A–B</button>
           <button class="btn-secondary" id="btnReverseRoute">⇄ Invertir</button>
+          <button class="btn-secondary btn-edit-route" id="btnEditRoute" title="Editar esta ruta o el tramo A–B seleccionado">✏ Editar</button>
         </div>
       </div>
     </div>

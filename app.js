@@ -1,5 +1,5 @@
 /* =========================================================================
-   TopoGPX Offline — v14
+   TopoGPX Offline — v16
    PWA instalable 100% offline para Android (Leaflet 1.9.4 + Chart.js 4.4.1)
    ========================================================================= */
 
@@ -98,6 +98,25 @@
     { id: 'trail',    label: 'Trail ↻',   hSpeed: 7.5, vUp: 700, vDown: 1100 }
   ];
 
+  function parseSavedPaceIdx(raw) {
+    if (raw === null || raw === undefined || raw === '') return 0;
+    const num = Number(raw);
+    if (Number.isInteger(num) && num >= 0 && num < PACES.length) return num;
+    const s = String(raw).trim().toLowerCase();
+    if (s === 'backpack' || s === 'mochila' || s === 'pesado') return 0;
+    if (s === 'light' || s === 'ligero' || s === 'normal' || s === 'medio') return 1;
+    if (s === 'trail' || s === 'rapido' || s === 'rápido' || s === 'fast') return 2;
+    return 0;
+  }
+
+  function getActivePace() {
+    if (!Number.isInteger(state.paceIdx) || state.paceIdx < 0 || state.paceIdx >= PACES.length) {
+      state.paceIdx = 0;
+      localStorage.setItem('topogpx_pace', '0');
+    }
+    return PACES[state.paceIdx];
+  }
+
   const HYSTERESIS_M = 3.0;
   const OFF_ROUTE_M = 50;
   const MAX_AREA_KM = 210;
@@ -121,7 +140,7 @@
     activeRoute: null,
     idxA: 0,
     idxB: 0,
-    paceIdx: Number(localStorage.getItem('topogpx_pace') || 0) % PACES.length,
+    paceIdx: parseSavedPaceIdx(localStorage.getItem('topogpx_pace')),
     wptTargetMode: 'b', // 'b' | 'a'
     routeOpacity: 100,
     sheetMinimized: false,
@@ -157,11 +176,14 @@
     zonesLayer: null,
     trailGraphCache: null,
 
-    // Modo trazado híbrido
+    // Modo trazado y edición híbrida (nueva ruta / editar completa / editar tramo A-B)
     drawMode: false,
     drawSnapMode: 'brouter', // 'brouter' | 'offline' | 'free'
-    drawVertices: [],        // [{ lat, lon, marker }]
-    drawSegments: [],        // [ [[lat, lon], ...], ... ]
+    drawVertices: [],        // [{ lat, lon, marker, locked }]
+    drawSegments: [],        // [ [[lat, lon, ele?], ...], ... ]
+    drawHistory: [],         // pila de deshacer (máx 25)
+    drawEditCtx: null,       // null | { mode: 'full'|'segment', routeId, origRoute, prefixPts, suffixPts, saveAsCopy }
+    drawRefLayerGroup: null, // muestra tramos intactos (prefijo/sufijo) en edición A-B
     drawLayerGroup: null,
     drawBusy: false,
 
@@ -226,6 +248,8 @@
     drawStatsText: $('drawStatsText'),
     drawHintText: $('drawHintText'),
     btnDrawSnap: $('btnDrawSnap'),
+    btnDrawClearMid: $('btnDrawClearMid'),
+    btnDrawSaveMode: $('btnDrawSaveMode'),
     btnDrawGpsPt: $('btnDrawGpsPt'),
     drawNameInput: $('drawNameInput'),
     btnDrawCancel: $('btnDrawCancel'),
@@ -283,6 +307,7 @@
     btnResetSelection: $('btnResetSelection'),
     btnZoomSegment: $('btnZoomSegment'),
     btnReverseRoute: $('btnReverseRoute'),
+    btnEditRoute: $('btnEditRoute'),
 
     routesModal: $('routesModal'),
     btnLoadGpxModal: $('btnLoadGpxModal'),
@@ -539,12 +564,18 @@
       const d = haversineMeters(prev[0], prev[1], curr[0], curr[1]);
       if (d > maxStepM) {
         const steps = Math.ceil(d / maxStepM);
+        const hasPrevEle = prev.length >= 3 && Number.isFinite(prev[2]);
+        const hasCurrEle = curr.length >= 3 && Number.isFinite(curr[2]);
         for (let s = 1; s < steps; s++) {
           const frac = s / steps;
-          out.push([
-            prev[0] + (curr[0] - prev[0]) * frac,
-            prev[1] + (curr[1] - prev[1]) * frac
-          ]);
+          const lat = prev[0] + (curr[0] - prev[0]) * frac;
+          const lon = prev[1] + (curr[1] - prev[1]) * frac;
+          if (hasPrevEle && hasCurrEle) {
+            const ele = Math.round((prev[2] + (curr[2] - prev[2]) * frac) * 10) / 10;
+            out.push([lat, lon, ele]);
+          } else {
+            out.push([lat, lon]);
+          }
         }
       }
       // Siempre conservar el vértice original exacto (nunca descartar vértices cercanos)
@@ -829,7 +860,13 @@
     const tileBuckets = new Map();
 
     for (let i = 0; i < coords.length; i++) {
-      const [lat, lon] = coords[i];
+      const c = coords[i];
+      // Conservar altitud existente si el punto proviene de un tramo GPX sin modificar
+      if (c.length >= 3 && c[2] !== null && c[2] !== undefined && Number.isFinite(c[2])) {
+        elevations[i] = Math.round(c[2] * 10) / 10;
+        continue;
+      }
+      const [lat, lon] = c;
       const frac = latLonToTileFrac(lat, lon, DEM_ZOOM);
       const tx = Math.floor(frac.x);
       const ty = Math.floor(frac.y);
@@ -1179,6 +1216,7 @@
     state.trailsLayer = L.layerGroup();
     state.poisLayer = L.layerGroup();
     state.routeMarkersGroup = L.layerGroup().addTo(state.map);
+    state.drawRefLayerGroup = L.layerGroup().addTo(state.map);
     state.drawLayerGroup = L.layerGroup().addTo(state.map);
     state.areaLayerGroup = L.layerGroup().addTo(state.map);
 
@@ -1288,7 +1326,7 @@
       const fromIdx = Math.min(gIdx, idx);
       const toIdx = Math.max(gIdx, idx);
       const delta = calcElevationStats(route.points, fromIdx, toIdx);
-      const pace = PACES[state.paceIdx];
+      const pace = getActivePace();
       const hrs = calcSacTimeHours(delta.distKm, delta.gainM, delta.lossM, pace);
       const dirWord = idx >= gIdx ? 'adelante' : 'atrás';
       gpsHtml =
@@ -1360,8 +1398,86 @@
     showToast(`Destino B fijado en km ${state.activeRoute.points[b].dist.toFixed(2)}`);
   }
 
+  function normalizeRoute(route) {
+    if (!route || !Array.isArray(route.points) || route.points.length < 2) return route;
+    let needsDistRecalc = false;
+    const normPts = [];
+    for (let i = 0; i < route.points.length; i++) {
+      const p = route.points[i];
+      if (!p) continue;
+      const lat = Number(Array.isArray(p) ? p[0] : p.lat);
+      const lon = Number(Array.isArray(p) ? p[1] : (p.lon ?? p.lng));
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+      const rawEle = Array.isArray(p) ? p[2] : (p.ele ?? p.alt ?? p.elevation);
+      const eleNum = (rawEle === null || rawEle === undefined || rawEle === '') ? null : Number(rawEle);
+      const ele = Number.isFinite(eleNum) ? eleNum : null;
+      const rawDist = Array.isArray(p) ? null : (p.dist ?? p.distKm);
+      const distNum = (rawDist === null || rawDist === undefined || rawDist === '') ? NaN : Number(rawDist);
+      if (!Number.isFinite(distNum)) needsDistRecalc = true;
+      normPts.push({ lat, lon, ele, dist: Number.isFinite(distNum) ? distNum : 0 });
+    }
+    if (normPts.length >= 2) {
+      if (needsDistRecalc || (normPts[normPts.length - 1].dist === 0)) {
+        computeCumulativeDistances(normPts);
+      }
+      route.points = normPts;
+    }
+
+    if (Array.isArray(route.waypoints) && route.waypoints.length > 0) {
+      const needWptProj = route.waypoints.some(
+        (w) => !Number.isInteger(w.projIdx) || w.projIdx < 0 || w.projIdx >= route.points.length || !Number.isFinite(w.projDistKm)
+      );
+      if (needWptProj) {
+        const cleanWpts = route.waypoints
+          .map((w, idx) => ({
+            name: w.name || `WPT ${idx + 1}`,
+            desc: w.desc || '',
+            lat: Number(w.lat),
+            lon: Number(w.lon ?? w.lng),
+            ele: Number.isFinite(Number(w.ele)) ? Math.round(Number(w.ele)) : null
+          }))
+          .filter((w) => Number.isFinite(w.lat) && Number.isFinite(w.lon));
+        route.waypoints = projectWaypointsOnRoute(route.points, cleanWpts);
+      }
+    } else {
+      route.waypoints = [];
+    }
+    return route;
+  }
+
+  async function tryAutoEnrichRouteElevation(route) {
+    if (!route || !route.points || route.points.length < 2) return;
+    const hasAnyEle = route.points.some((p) => p.ele !== null && p.ele !== undefined && Number.isFinite(p.ele));
+    if (hasAnyEle) return;
+
+    try {
+      showToast('Completando altimetría desde DEM...', 3000);
+      const coords = route.points.map((p) => [p.lat, p.lon]);
+      const eles = await enrichElevations(coords);
+      let found = 0;
+      for (let i = 0; i < route.points.length; i++) {
+        if (eles[i] !== null && Number.isFinite(eles[i])) {
+          route.points[i].ele = eles[i];
+          found++;
+        }
+      }
+      if (found > 0) {
+        const stats = calcElevationStats(route.points, 0, route.points.length - 1);
+        route.totalGainM = stats.gainM;
+        route.totalLossM = stats.lossM;
+        await idbPut('routes', route);
+        if (state.activeRoute && state.activeRoute.id === route.id) {
+          updateSelection(state.idxA, state.idxB, { rebuildChart: true });
+        }
+        showToast(`Altimetría completada (+${stats.gainM} m / -${stats.lossM} m)`);
+      }
+    } catch {}
+  }
+
   function loadRoute(route, opts = { fit: true, expandSheet: true }) {
     if (!route || !route.points || route.points.length < 2) return;
+    normalizeRoute(route);
+    if (route.points.length < 2) return;
     state.activeRoute = route;
     state.gpsLockA = false;
     updateGpsLockBtn();
@@ -1465,6 +1581,7 @@
 
     localStorage.setItem('topogpx_last_route', route.id);
     updateOfflineModalAreaDefault();
+    tryAutoEnrichRouteElevation(route);
   }
 
   function fitActiveRoute() {
@@ -1541,7 +1658,7 @@
 
     // Métricas
     const stats = calcElevationStats(route.points, idxA, idxB);
-    const pace = PACES[state.paceIdx];
+    const pace = getActivePace();
     const hrs = calcSacTimeHours(stats.distKm, stats.gainM, stats.lossM, pace);
     const isFull = idxA === 0 && idxB === maxIdx;
 
@@ -1556,11 +1673,16 @@
     dom.mSlope.textContent = `${stats.avgSlopePct.toFixed(1)}%`;
     dom.mDirection.textContent = route.reversed ? 'Invertida' : 'Original';
     dom.mWptCount.textContent = `${(route.waypoints || []).length} wpts`;
+    dom.btnEditRoute.textContent = isFull ? '✏ Editar' : '✏ Tramo A–B';
 
-    if (opts.rebuildChart || !state.chart) {
-      renderElevationChart();
-    } else {
-      state.chart.update('none');
+    try {
+      if (opts.rebuildChart || !state.chart) {
+        renderElevationChart();
+      } else {
+        state.chart.update('none');
+      }
+    } catch (err) {
+      console.warn('Error actualizando gráfico altimétrico:', err);
     }
 
     if (state.gpsPos) updateGpsTrackBarText();
@@ -1661,7 +1783,7 @@
 
   function renderElevationChart() {
     const route = state.activeRoute;
-    if (!route) return;
+    if (!route || typeof Chart === 'undefined') return;
     if (state.chart) {
       state.chart.destroy();
       state.chart = null;
@@ -1672,11 +1794,13 @@
     const step = Math.max(1, Math.floor(pts.length / maxSamples));
     const dataPts = [];
     for (let i = 0; i < pts.length; i += step) {
-      dataPts.push({ x: pts[i].dist, y: pts[i].ele ?? 0 });
+      const e = pts[i].ele;
+      dataPts.push({ x: pts[i].dist, y: Number.isFinite(e) ? e : null });
     }
     if ((pts.length - 1) % step !== 0) {
       const last = pts[pts.length - 1];
-      dataPts.push({ x: last.dist, y: last.ele ?? 0 });
+      const e = last.ele;
+      dataPts.push({ x: last.dist, y: Number.isFinite(e) ? e : null });
     }
 
     const isDark = state.theme === 'dark';
@@ -1693,6 +1817,7 @@
             backgroundColor: 'rgba(249, 115, 22, 0.18)',
             borderWidth: 2,
             fill: true,
+            spanGaps: true,
             pointRadius: 0,
             tension: 0.15
           }
@@ -1751,6 +1876,12 @@
     }));
     computeCumulativeDistances(pts);
 
+    const oldMax = pts.length - 1;
+    if (Array.isArray(route.anchorIndices) && route.anchorIndices.length >= 2) {
+      route.anchorIndices = route.anchorIndices
+        .map((i) => Math.max(0, Math.min(oldMax, oldMax - i)))
+        .reverse();
+    }
     route.points = pts;
     route.waypoints = projectWaypointsOnRoute(pts, route.waypoints || []);
     route.reversed = !route.reversed;
@@ -1910,7 +2041,7 @@
     const pts = state.activeRoute.points;
     const targetB = state.idxB;
     const rem = calcElevationStats(pts, Math.min(state.gpsProj.idx, targetB), Math.max(state.gpsProj.idx, targetB));
-    const hrs = calcSacTimeHours(rem.distKm, rem.gainM, rem.lossM, PACES[state.paceIdx]);
+    const hrs = calcSacTimeHours(rem.distKm, rem.gainM, rem.lossM, getActivePace());
 
     const offBadge = isOff ? `<span class="gps-off-badge">⚠ Desvío ${state.gpsProj.offM} m</span>` : '';
     dom.gpsTrackText.innerHTML =
@@ -1952,6 +2083,7 @@
         `<div class="route-item-meta">${distStr} km${gainStr}${srcTag}</div>` +
         `</div>` +
         `<div class="route-item-btns">` +
+        `<button class="btn-small-act" title="Editar trazado" data-act="edit">✏</button>` +
         `<button class="btn-small-act" title="Renombrar" data-act="rename">✎</button>` +
         `<button class="btn-small-act primary" title="Exportar GPX" data-act="export">⬇</button>` +
         `<button class="btn-del" title="Eliminar" data-act="delete">🗑</button>` +
@@ -1966,7 +2098,11 @@
         }
         e.stopPropagation();
         const act = actBtn.dataset.act;
-        if (act === 'rename') renameRoute(r);
+        if (act === 'edit') {
+          closeModal('routesModal');
+          loadRoute(r, { fit: true, expandSheet: false });
+          startEditActiveRoute(true);
+        } else if (act === 'rename') renameRoute(r);
         else if (act === 'export') exportRouteToGPX(r);
         else if (act === 'delete') deleteRoute(r);
       });
@@ -2962,68 +3098,355 @@
     return [[p1.lat, p1.lon], [p2.lat, p2.lon]];
   }
 
+  function pointToSegDistMeters(pLat, pLon, aLat, aLon, bLat, bLon) {
+    const cosLat = Math.cos(((aLat + bLat) / 2) * (Math.PI / 180));
+    const ax = aLon * cosLat, ay = aLat;
+    const bx = bLon * cosLat, by = bLat;
+    const px = pLon * cosLat, py = pLat;
+    const dx = bx - ax, dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    let t = 0;
+    if (lenSq > 1e-18) {
+      t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+    }
+    const projLat = aLat + (bLat - aLat) * t;
+    const projLon = aLon + (bLon - aLon) * t;
+    return haversineMeters(pLat, pLon, projLat, projLon);
+  }
+
+  // Extrae anclas clave (Ramer-Douglas-Peucker top-down) conservando 100% de la geometría original entre anclas
+  function extractSmartAnchorIndices(points, maxAnchors = 22) {
+    const n = points.length;
+    if (n <= 2) return [0, n - 1];
+    if (n <= maxAnchors) return Array.from({ length: n }, (_, i) => i);
+
+    const anchors = [0, n - 1];
+
+    while (anchors.length < maxAnchors) {
+      let bestInsertPos = -1;
+      let bestIdx = -1;
+      let bestScore = -1;
+
+      for (let k = 0; k < anchors.length - 1; k++) {
+        const i0 = anchors[k];
+        const i1 = anchors[k + 1];
+        if (i1 - i0 <= 1) continue;
+
+        const a = points[i0];
+        const b = points[i1];
+        let localMaxD = -1;
+        let localIdx = -1;
+
+        for (let i = i0 + 1; i < i1; i++) {
+          const d = pointToSegDistMeters(points[i].lat, points[i].lon, a.lat, a.lon, b.lat, b.lon);
+          if (d > localMaxD) {
+            localMaxD = d;
+            localIdx = i;
+          }
+        }
+
+        // Si el tramo es largo (>3.5 km) y casi recto, darle un pequeño piso para dividirlo en punto medio
+        const segKm = (points[i1].dist || 0) - (points[i0].dist || 0);
+        if (localMaxD < 28 && segKm > 3.5) {
+          const midIdx = Math.floor((i0 + i1) / 2);
+          const score = segKm * 12;
+          if (score > bestScore) {
+            bestScore = score;
+            bestIdx = midIdx;
+            bestInsertPos = k + 1;
+          }
+        } else if (localMaxD > bestScore) {
+          bestScore = localMaxD;
+          bestIdx = localIdx;
+          bestInsertPos = k + 1;
+        }
+      }
+
+      if (bestIdx === -1 || bestScore < 22) break;
+      anchors.splice(bestInsertPos, 0, bestIdx);
+    }
+
+    return anchors;
+  }
+
+  function pushDrawHistory() {
+    const snap = {
+      vertices: state.drawVertices.map((v) => ({ lat: v.lat, lon: v.lon, locked: Boolean(v.locked) })),
+      segments: state.drawSegments.map((seg) => seg.map((c) => c.slice()))
+    };
+    state.drawHistory.push(snap);
+    if (state.drawHistory.length > 25) state.drawHistory.shift();
+  }
+
+  function restoreDrawSnapshot(snap) {
+    state.drawLayerGroup.clearLayers();
+    state.drawVertices = [];
+    state.drawSegments = snap.segments.map((seg) => seg.map((c) => c.slice()));
+    for (let i = 0; i < snap.vertices.length; i++) {
+      const v = snap.vertices[i];
+      createDrawVertexObj(v.lat, v.lon, v.locked);
+    }
+    renderDrawPolylines();
+    updateDrawUI();
+  }
+
   function setDrawSnapMode(mode, silent = false) {
     state.drawSnapMode = mode;
     dom.btnDrawSnap.classList.remove('on-all', 'on-trail');
+    const isSegEdit = state.drawEditCtx?.mode === 'segment';
+    const isFullEdit = state.drawEditCtx?.mode === 'full';
+
     if (mode === 'brouter') {
       dom.btnDrawSnap.classList.add('on-all');
       dom.btnDrawSnap.textContent = '⚡ BRouter';
-      dom.drawHintText.textContent = 'Sigue calles y senderos online (arrastra los puntos para ajustar)';
+      dom.drawHintText.textContent = isSegEdit
+        ? 'Toca mapa para desviar entre A–B · toca la línea o arrastra pines'
+        : isFullEdit
+          ? 'Arrastra pines · toca la línea para insertar · toca un pin para borrar/cortar'
+          : 'Sigue calles y senderos online (arrastra los puntos para ajustar)';
     } else if (mode === 'offline') {
       dom.btnDrawSnap.classList.add('on-trail');
       dom.btnDrawSnap.textContent = '🥾 Offline';
       dom.drawHintText.textContent =
         state.trailsData.length > 0
-          ? 'Imán sobre senderos de montaña descargados'
+          ? (isSegEdit
+              ? 'Imán offline entre A–B · toca la línea o arrastra pines'
+              : 'Imán sobre senderos de montaña descargados')
           : 'Sin senderos descargados: trazará en línea recta';
     } else {
       dom.btnDrawSnap.textContent = '✏ Libre';
-      dom.drawHintText.textContent = 'Trazo directo en línea recta entre puntos';
+      dom.drawHintText.textContent = isSegEdit
+        ? 'Línea recta entre A–B · toca mapa para añadir o arrastra pines'
+        : 'Trazo directo en línea recta entre puntos';
     }
     if (!silent) showToast(`Modo trazo: ${dom.btnDrawSnap.textContent}`);
   }
 
-  function startDrawMode() {
-    if (state.areaPicking) cancelAreaPicking();
-    closeLayersPopover();
-    state.drawMode = true;
-    state.drawVertices = [];
-    state.drawSegments = [];
-    state.drawLayerGroup.clearLayers();
-    dom.drawNameInput.value = '';
-    dom.btnDraw.classList.add('draw-active');
-    dom.drawBar.classList.remove('hidden');
-    dom.bottomSheet.classList.add('hidden');
-    dom.btnDrawGpsPt.classList.toggle('hidden', !state.gpsPos);
-
-    setDrawSnapMode(navigator.onLine ? 'brouter' : 'offline', true);
-    updateDrawUI();
+  function updateDrawSaveModeBtn() {
+    if (!state.drawEditCtx) {
+      dom.btnDrawSaveMode.classList.add('hidden');
+      return;
+    }
+    dom.btnDrawSaveMode.classList.remove('hidden');
+    const isCopy = Boolean(state.drawEditCtx.saveAsCopy);
+    dom.btnDrawSaveMode.classList.toggle('copy-mode', isCopy);
+    dom.btnDrawSaveMode.textContent = isCopy ? '📑 Copia' : '💾 Sobrescribir';
   }
 
-  function cancelDrawMode() {
-    state.drawMode = false;
-    state.drawVertices = [];
-    state.drawSegments = [];
-    state.drawLayerGroup.clearLayers();
-    dom.btnDraw.classList.remove('draw-active');
-    dom.drawBar.classList.add('hidden');
-    dom.bottomSheet.classList.remove('hidden');
-  }
-
-  async function addDrawVertex(lat, lon) {
-    if (state.drawBusy) return;
-    state.drawBusy = true;
+  function createDrawVertexObj(lat, lon, locked = false) {
     const idx = state.drawVertices.length;
     const cls = state.drawSnapMode === 'free' ? 'pin-draw' : 'pin-draw-snap';
     const marker = L.marker([lat, lon], {
-      draggable: true,
+      draggable: !locked,
       icon: createPinIcon(cls, String(idx + 1), 24),
+      zIndexOffset: locked ? 760 : 700
+    }).addTo(state.drawLayerGroup);
+
+    const vObj = { lat, lon, marker, locked: Boolean(locked) };
+    state.drawVertices.push(vObj);
+
+    if (!locked) {
+      marker.on('dragstart', () => {
+        pushDrawHistory();
+      });
+
+      marker.on('dragend', async () => {
+        const pos = marker.getLatLng();
+        vObj.lat = pos.lat;
+        vObj.lon = pos.lng;
+        const vIdx = state.drawVertices.indexOf(vObj);
+        if (vIdx === -1) return;
+        state.drawBusy = true;
+        dom.drawStatsText.textContent = 'Recalculando tramo...';
+        try {
+          if (vIdx > 0) {
+            state.drawSegments[vIdx - 1] = await computeDrawSegment(state.drawVertices[vIdx - 1], vObj);
+          }
+          if (vIdx < state.drawVertices.length - 1) {
+            state.drawSegments[vIdx] = await computeDrawSegment(vObj, state.drawVertices[vIdx + 1]);
+          }
+        } finally {
+          state.drawBusy = false;
+          renderDrawPolylines();
+          updateDrawUI();
+        }
+      });
+    }
+
+    marker.on('click', (e) => {
+      L.DomEvent.stopPropagation(e);
+      if (state.drawBusy) return;
+      const vIdx = state.drawVertices.indexOf(vObj);
+      if (vIdx === -1) return;
+      openDrawVertexPopup(vObj, vIdx);
+    });
+
+    return vObj;
+  }
+
+  function openDrawVertexPopup(vObj, vIdx) {
+    const n = state.drawVertices.length;
+    const isSegEdit = state.drawEditCtx?.mode === 'segment';
+
+    if (vObj.locked) {
+      const tag = vIdx === 0 ? 'Ancla A (inicio del tramo)' : 'Ancla B (fin del tramo)';
+      L.popup({ maxWidth: 220 })
+        .setLatLng([vObj.lat, vObj.lon])
+        .setContent(
+          `<div style="font-size:12px;"><strong>${tag}</strong><br>` +
+          `<span style="color:#64748b;">Empalme fijo con el resto de la ruta</span></div>`
+        )
+        .openOn(state.map);
+      return;
+    }
+
+    const canDelete = isSegEdit ? n > 2 : n > 1;
+    const canTrimAfter = !isSegEdit && vIdx > 0 && vIdx < n - 1;
+    const canTrimBefore = !isSegEdit && vIdx > 0 && vIdx < n - 1;
+
+    let btnsHtml = '';
+    if (canDelete) {
+      btnsHtml += `<button class="popup-ab-btn" style="background:#ef4444;" id="btnVtxDel">🗑 Quitar</button>`;
+    }
+    if (canTrimAfter) {
+      btnsHtml += `<button class="popup-ab-btn" style="background:#0f766e;" id="btnVtxTrimEnd">✂ Fin aquí</button>`;
+    }
+    if (canTrimBefore) {
+      btnsHtml += `<button class="popup-ab-btn" style="background:#2563eb;" id="btnVtxTrimStart">✂ Inicio aquí</button>`;
+    }
+
+    const popup = L.popup({ maxWidth: 250 })
+      .setLatLng([vObj.lat, vObj.lon])
+      .setContent(
+        `<div style="min-width:160px;">` +
+        `<div style="font-weight:800;font-size:13px;">Punto #${vIdx + 1}</div>` +
+        `<div style="font-size:11px;color:#64748b;margin-top:2px;">Arrastra para moverlo en el mapa</div>` +
+        (btnsHtml ? `<div class="popup-ab-row" style="flex-wrap:wrap;">${btnsHtml}</div>` : '') +
+        `</div>`
+      )
+      .openOn(state.map);
+
+    setTimeout(() => {
+      const el = popup.getElement();
+      if (!el) return;
+      const bDel = el.querySelector('#btnVtxDel');
+      const bEnd = el.querySelector('#btnVtxTrimEnd');
+      const bStart = el.querySelector('#btnVtxTrimStart');
+      if (bDel) {
+        bDel.onclick = async () => {
+          state.map.closePopup();
+          await deleteDrawVertexAt(vIdx);
+        };
+      }
+      if (bEnd) {
+        bEnd.onclick = () => {
+          state.map.closePopup();
+          trimDrawVertices(0, vIdx);
+        };
+      }
+      if (bStart) {
+        bStart.onclick = () => {
+          state.map.closePopup();
+          trimDrawVertices(vIdx, state.drawVertices.length - 1);
+        };
+      }
+    }, 0);
+  }
+
+  async function deleteDrawVertexAt(vIdx) {
+    if (state.drawBusy) return;
+    const v = state.drawVertices[vIdx];
+    if (!v || v.locked) return;
+
+    pushDrawHistory();
+    state.drawBusy = true;
+    dom.drawStatsText.textContent = 'Quitando punto...';
+
+    try {
+      state.drawLayerGroup.removeLayer(v.marker);
+      state.drawVertices.splice(vIdx, 1);
+
+      if (vIdx === 0) {
+        if (state.drawSegments.length > 0) state.drawSegments.shift();
+      } else if (vIdx === state.drawVertices.length) {
+        if (state.drawSegments.length > 0) state.drawSegments.pop();
+      } else {
+        const bridged = await computeDrawSegment(state.drawVertices[vIdx - 1], state.drawVertices[vIdx]);
+        state.drawSegments.splice(vIdx - 1, 2, bridged);
+      }
+    } finally {
+      state.drawBusy = false;
+      renderDrawPolylines();
+      updateDrawUI();
+    }
+  }
+
+  function trimDrawVertices(fromIdx, toIdx) {
+    if (state.drawBusy || toIdx <= fromIdx) return;
+    pushDrawHistory();
+    for (let i = 0; i < state.drawVertices.length; i++) {
+      if (i < fromIdx || i > toIdx) {
+        state.drawLayerGroup.removeLayer(state.drawVertices[i].marker);
+      }
+    }
+    state.drawVertices = state.drawVertices.slice(fromIdx, toIdx + 1);
+    state.drawSegments = state.drawSegments.slice(fromIdx, toIdx);
+    renderDrawPolylines();
+    updateDrawUI();
+    showToast('Ruta recortada (puedes usar ↩ Deshacer)');
+  }
+
+  function insertVertexOnDrawSegment(segIdx, latlng) {
+    if (state.drawBusy) return;
+    const seg = state.drawSegments[segIdx];
+    if (!seg || seg.length < 2) return;
+
+    pushDrawHistory();
+
+    // Buscar punto más cercano dentro del segmento original para partirlo sin deformar curvas
+    let bestK = 1;
+    let bestD = Infinity;
+    for (let k = 1; k < seg.length - 1; k++) {
+      const d = haversineMeters(latlng.lat, latlng.lng, seg[k][0], seg[k][1]);
+      if (d < bestD) {
+        bestD = d;
+        bestK = k;
+      }
+    }
+
+    let splitPt;
+    let leftSeg;
+    let rightSeg;
+
+    if (seg.length > 2 && bestD < 80) {
+      splitPt = seg[bestK];
+      leftSeg = seg.slice(0, bestK + 1);
+      rightSeg = seg.slice(bestK);
+    } else {
+      // Segmento recto de 2 puntos o toque ligeramente separado: dividir exactamente en la arista más cercana
+      let edgeIdx = 0;
+      let edgeMinD = Infinity;
+      for (let k = 0; k < seg.length - 1; k++) {
+        const d = pointToSegDistMeters(latlng.lat, latlng.lng, seg[k][0], seg[k][1], seg[k + 1][0], seg[k + 1][1]);
+        if (d < edgeMinD) {
+          edgeMinD = d;
+          edgeIdx = k;
+        }
+      }
+      splitPt = [latlng.lat, latlng.lng];
+      leftSeg = seg.slice(0, edgeIdx + 1).concat([splitPt]);
+      rightSeg = [splitPt].concat(seg.slice(edgeIdx + 1));
+    }
+
+    // Insertar nuevo vértice en segIdx + 1
+    const marker = L.marker([splitPt[0], splitPt[1]], {
+      draggable: true,
+      icon: createPinIcon('pin-draw-snap', '', 24),
       zIndexOffset: 700
     }).addTo(state.drawLayerGroup);
 
-    const vObj = { lat, lon, marker };
-    state.drawVertices.push(vObj);
-
+    const vObj = { lat: splitPt[0], lon: splitPt[1], marker, locked: false };
+    marker.on('dragstart', () => pushDrawHistory());
     marker.on('dragend', async () => {
       const pos = marker.getLatLng();
       vObj.lat = pos.lat;
@@ -3045,12 +3468,277 @@
         updateDrawUI();
       }
     });
+    marker.on('click', (ev) => {
+      L.DomEvent.stopPropagation(ev);
+      if (state.drawBusy) return;
+      const vIdx = state.drawVertices.indexOf(vObj);
+      if (vIdx !== -1) openDrawVertexPopup(vObj, vIdx);
+    });
+
+    state.drawVertices.splice(segIdx + 1, 0, vObj);
+    state.drawSegments.splice(segIdx, 1, leftSeg, rightSeg);
+    renderDrawPolylines();
+    updateDrawUI();
+    showToast('Punto insertado — arrástralo para ajustar el tramo');
+  }
+
+  async function clearSegmentMiddleVertices() {
+    if (state.drawBusy || state.drawEditCtx?.mode !== 'segment') return;
+    if (state.drawVertices.length <= 2) return;
+    pushDrawHistory();
+    state.drawBusy = true;
+    dom.drawStatsText.textContent = 'Limpiando tramo...';
+    try {
+      for (let i = 1; i < state.drawVertices.length - 1; i++) {
+        state.drawLayerGroup.removeLayer(state.drawVertices[i].marker);
+      }
+      const startV = state.drawVertices[0];
+      const endV = state.drawVertices[state.drawVertices.length - 1];
+      state.drawVertices = [startV, endV];
+      state.drawSegments = [await computeDrawSegment(startV, endV)];
+    } finally {
+      state.drawBusy = false;
+      renderDrawPolylines();
+      updateDrawUI();
+      showToast('Tramo limpiado: toca el mapa para trazar el nuevo desvío');
+    }
+  }
+
+  function startDrawMode() {
+    if (state.areaPicking) cancelAreaPicking();
+    closeLayersPopover();
+    state.drawMode = true;
+    state.drawEditCtx = null;
+    state.drawHistory = [];
+    state.drawVertices = [];
+    state.drawSegments = [];
+    state.drawLayerGroup.clearLayers();
+    state.drawRefLayerGroup.clearLayers();
+
+    dom.drawNameInput.value = '';
+    dom.drawNameInput.placeholder = 'Nombre del sendero (opcional)';
+    dom.btnDrawFinish.textContent = '✓ Ver altimetría';
+    dom.btnDrawClearMid.classList.add('hidden');
+    updateDrawSaveModeBtn();
+
+    dom.btnDraw.classList.add('draw-active');
+    dom.drawBar.classList.remove('hidden');
+    dom.bottomSheet.classList.add('hidden');
+    dom.btnDrawGpsPt.classList.toggle('hidden', !state.gpsPos);
+
+    setDrawSnapMode(navigator.onLine ? 'brouter' : 'offline', true);
+    updateDrawUI();
+  }
+
+  function startEditActiveRoute(forceFull = false) {
+    const route = state.activeRoute;
+    if (!route || !route.points || route.points.length < 2) return;
+    if (state.areaPicking) cancelAreaPicking();
+    closeLayersPopover();
+
+    const maxIdx = route.points.length - 1;
+    const isSubSeg = !forceFull && (state.idxA > 0 || state.idxB < maxIdx);
+
+    state.drawMode = true;
+    state.drawHistory = [];
+    state.drawVertices = [];
+    state.drawSegments = [];
+    state.drawLayerGroup.clearLayers();
+    state.drawRefLayerGroup.clearLayers();
+
+    // Ocultar temporalmente la capa normal de la ruta para no duplicarla visualmente
+    clearRouteFromMap();
+
+    if (isSubSeg) {
+      const prefixPts = route.points.slice(0, state.idxA);
+      const editPts = route.points.slice(state.idxA, state.idxB + 1);
+      const suffixPts = route.points.slice(state.idxB + 1);
+
+      state.drawEditCtx = {
+        mode: 'segment',
+        routeId: route.id,
+        origRoute: route,
+        prefixPts,
+        suffixPts,
+        saveAsCopy: false
+      };
+
+      // Dibujar prefijo y sufijo intactos como referencia visual en el mapa
+      if (prefixPts.length >= 1) {
+        const prefLine = prefixPts.concat([editPts[0]]).map((p) => [p.lat, p.lon]);
+        L.polyline(prefLine, { color: '#0f766e', weight: 4, opacity: 0.45, dashArray: '6, 5', interactive: false })
+          .addTo(state.drawRefLayerGroup);
+      }
+      if (suffixPts.length >= 1) {
+        const suffLine = [editPts[editPts.length - 1]].concat(suffixPts).map((p) => [p.lat, p.lon]);
+        L.polyline(suffLine, { color: '#0f766e', weight: 4, opacity: 0.45, dashArray: '6, 5', interactive: false })
+          .addTo(state.drawRefLayerGroup);
+      }
+
+      const segKm = (editPts[editPts.length - 1].dist || 0) - (editPts[0].dist || 0);
+      const targetAnchors = Math.min(12, Math.max(3, Math.round(segKm / 1.5) + 2));
+      const anchorIdxs = extractSmartAnchorIndices(editPts, targetAnchors);
+
+      for (let k = 0; k < anchorIdxs.length; k++) {
+        const pt = editPts[anchorIdxs[k]];
+        const isEndpoint = k === 0 || k === anchorIdxs.length - 1;
+        createDrawVertexObj(pt.lat, pt.lon, isEndpoint);
+      }
+      for (let k = 0; k < anchorIdxs.length - 1; k++) {
+        const sub = editPts
+          .slice(anchorIdxs[k], anchorIdxs[k + 1] + 1)
+          .map((p) => (Number.isFinite(p.ele) ? [p.lat, p.lon, p.ele] : [p.lat, p.lon]));
+        state.drawSegments.push(sub);
+      }
+
+      dom.btnDrawFinish.textContent = '✓ Guardar tramo';
+      dom.btnDrawClearMid.classList.remove('hidden');
+      const segBounds = L.latLngBounds(editPts.map((p) => [p.lat, p.lon]));
+      state.map.fitBounds(segBounds, { paddingTopLeft: [40, 80], paddingBottomRight: [60, 210] });
+    } else {
+      state.drawEditCtx = {
+        mode: 'full',
+        routeId: route.id,
+        origRoute: route,
+        prefixPts: [],
+        suffixPts: [],
+        saveAsCopy: false
+      };
+
+      const pts = route.points;
+      let anchorIdxs = null;
+      if (
+        Array.isArray(route.anchorIndices) &&
+        route.anchorIndices.length >= 2 &&
+        route.anchorIndices.length <= 45 &&
+        route.anchorIndices[0] === 0 &&
+        route.anchorIndices[route.anchorIndices.length - 1] === maxIdx
+      ) {
+        anchorIdxs = route.anchorIndices.slice();
+      } else {
+        const totalKm = pts[maxIdx].dist || 0;
+        const targetAnchors = Math.min(24, Math.max(5, Math.round(totalKm / 3.0) + 3));
+        anchorIdxs = extractSmartAnchorIndices(pts, targetAnchors);
+      }
+
+      for (let k = 0; k < anchorIdxs.length; k++) {
+        const pt = pts[anchorIdxs[k]];
+        createDrawVertexObj(pt.lat, pt.lon, false);
+      }
+      for (let k = 0; k < anchorIdxs.length - 1; k++) {
+        const sub = pts
+          .slice(anchorIdxs[k], anchorIdxs[k + 1] + 1)
+          .map((p) => (Number.isFinite(p.ele) ? [p.lat, p.lon, p.ele] : [p.lat, p.lon]));
+        state.drawSegments.push(sub);
+      }
+
+      dom.btnDrawFinish.textContent = '✓ Guardar cambios';
+      dom.btnDrawClearMid.classList.add('hidden');
+    }
+
+    dom.drawNameInput.value = route.name;
+    dom.drawNameInput.placeholder = 'Nombre de la ruta';
+    updateDrawSaveModeBtn();
+
+    dom.btnDraw.classList.add('draw-active');
+    dom.drawBar.classList.remove('hidden');
+    dom.bottomSheet.classList.add('hidden');
+    dom.btnDrawGpsPt.classList.toggle('hidden', !state.gpsPos);
+
+    setDrawSnapMode(navigator.onLine ? 'brouter' : 'offline', true);
+    renderDrawPolylines();
+    updateDrawUI();
+    showToast(
+      isSubSeg
+        ? 'Editando tramo A–B: arrastra pines, toca la línea o limpia el tramo'
+        : 'Editando ruta: arrastra pines o toca la línea para añadir puntos',
+      3600
+    );
+  }
+
+  function cancelDrawMode() {
+    const prevEditRoute = state.drawEditCtx?.origRoute || null;
+    state.drawMode = false;
+    state.drawEditCtx = null;
+    state.drawHistory = [];
+    state.drawVertices = [];
+    state.drawSegments = [];
+    state.drawLayerGroup.clearLayers();
+    state.drawRefLayerGroup.clearLayers();
+    dom.btnDraw.classList.remove('draw-active');
+    dom.drawBar.classList.add('hidden');
+    dom.bottomSheet.classList.remove('hidden');
+    dom.btnDrawClearMid.classList.add('hidden');
+    dom.btnDrawSaveMode.classList.add('hidden');
+
+    if (prevEditRoute && state.activeRoute && state.activeRoute.id === prevEditRoute.id) {
+      loadRoute(prevEditRoute, { fit: false, expandSheet: true });
+    }
+  }
+
+  async function addDrawVertex(lat, lon) {
+    if (state.drawBusy) return;
+    pushDrawHistory();
+    state.drawBusy = true;
+
+    const isSegEdit = state.drawEditCtx?.mode === 'segment';
 
     try {
-      if (idx > 0) {
-        dom.drawStatsText.textContent = 'Calculando trazo...';
-        const seg = await computeDrawSegment(state.drawVertices[idx - 1], vObj);
-        state.drawSegments.push(seg);
+      if (isSegEdit && state.drawVertices.length >= 2) {
+        // Insertar justo antes del ancla final B: A -> ... -> nuevo -> B
+        const insertIdx = state.drawVertices.length - 1;
+        const prevV = state.drawVertices[insertIdx - 1];
+        const endV = state.drawVertices[insertIdx];
+
+        const marker = L.marker([lat, lon], {
+          draggable: true,
+          icon: createPinIcon('pin-draw-snap', '', 24),
+          zIndexOffset: 700
+        }).addTo(state.drawLayerGroup);
+
+        const vObj = { lat, lon, marker, locked: false };
+        marker.on('dragstart', () => pushDrawHistory());
+        marker.on('dragend', async () => {
+          const pos = marker.getLatLng();
+          vObj.lat = pos.lat;
+          vObj.lon = pos.lng;
+          const vIdx = state.drawVertices.indexOf(vObj);
+          if (vIdx === -1) return;
+          state.drawBusy = true;
+          dom.drawStatsText.textContent = 'Recalculando tramo...';
+          try {
+            if (vIdx > 0) {
+              state.drawSegments[vIdx - 1] = await computeDrawSegment(state.drawVertices[vIdx - 1], vObj);
+            }
+            if (vIdx < state.drawVertices.length - 1) {
+              state.drawSegments[vIdx] = await computeDrawSegment(vObj, state.drawVertices[vIdx + 1]);
+            }
+          } finally {
+            state.drawBusy = false;
+            renderDrawPolylines();
+            updateDrawUI();
+          }
+        });
+        marker.on('click', (ev) => {
+          L.DomEvent.stopPropagation(ev);
+          if (state.drawBusy) return;
+          const vIdx = state.drawVertices.indexOf(vObj);
+          if (vIdx !== -1) openDrawVertexPopup(vObj, vIdx);
+        });
+
+        state.drawVertices.splice(insertIdx, 0, vObj);
+        dom.drawStatsText.textContent = 'Calculando desvío...';
+        const segBefore = await computeDrawSegment(prevV, vObj);
+        const segAfter = await computeDrawSegment(vObj, endV);
+        state.drawSegments.splice(insertIdx - 1, 1, segBefore, segAfter);
+      } else {
+        const prevCount = state.drawVertices.length;
+        const vObj = createDrawVertexObj(lat, lon, false);
+        if (prevCount > 0) {
+          dom.drawStatsText.textContent = 'Calculando trazo...';
+          const seg = await computeDrawSegment(state.drawVertices[prevCount - 1], vObj);
+          state.drawSegments.push(seg);
+        }
       }
     } finally {
       state.drawBusy = false;
@@ -3060,34 +3748,60 @@
   }
 
   function undoDrawVertex() {
-    if (state.drawVertices.length === 0 || state.drawBusy) return;
-    const popped = state.drawVertices.pop();
-    state.drawLayerGroup.removeLayer(popped.marker);
-    if (state.drawSegments.length > 0) state.drawSegments.pop();
-    renderDrawPolylines();
-    updateDrawUI();
+    if (state.drawBusy) return;
+    if (state.drawHistory.length > 0) {
+      const prevSnap = state.drawHistory.pop();
+      restoreDrawSnapshot(prevSnap);
+      return;
+    }
+    if (!state.drawEditCtx && state.drawVertices.length > 0) {
+      const popped = state.drawVertices.pop();
+      state.drawLayerGroup.removeLayer(popped.marker);
+      if (state.drawSegments.length > 0) state.drawSegments.pop();
+      renderDrawPolylines();
+      updateDrawUI();
+    }
   }
 
   function renderDrawPolylines() {
     state.drawLayerGroup.eachLayer((l) => {
       if (l instanceof L.Polyline) state.drawLayerGroup.removeLayer(l);
     });
+    const color = state.drawSnapMode === 'free' ? '#f97316' : '#9333ea';
     for (let i = 0; i < state.drawSegments.length; i++) {
-      L.polyline(state.drawSegments[i], {
-        color: state.drawSnapMode === 'free' ? '#f97316' : '#9333ea',
-        weight: 4.5,
+      const segIdx = i;
+      const latlngs = state.drawSegments[i].map((c) => [c[0], c[1]]);
+      const line = L.polyline(latlngs, {
+        color,
+        weight: 5,
         opacity: 0.92
       }).addTo(state.drawLayerGroup);
+
+      // Tocar la línea inserta un vértice arrastrable exactamente en ese punto
+      line.on('click', (e) => {
+        L.DomEvent.stopPropagation(e);
+        insertVertexOnDrawSegment(segIdx, e.latlng);
+      });
     }
-    // Re-numerar marcadores
+
+    // Re-numerar marcadores (A y B en verde/rojo cuando son extremos fijos de tramo)
+    const n = state.drawVertices.length;
+    const isSegEdit = state.drawEditCtx?.mode === 'segment';
     state.drawVertices.forEach((v, i) => {
-      const cls = state.drawSnapMode === 'free' ? 'pin-draw' : 'pin-draw-snap';
-      v.marker.setIcon(createPinIcon(cls, String(i + 1), 24));
+      if (isSegEdit && i === 0) {
+        v.marker.setIcon(createPinIcon('pin-a', 'A', 28));
+      } else if (isSegEdit && i === n - 1) {
+        v.marker.setIcon(createPinIcon('pin-b', 'B', 28));
+      } else {
+        const cls = state.drawSnapMode === 'free' ? 'pin-draw' : 'pin-draw-snap';
+        v.marker.setIcon(createPinIcon(cls, String(i + 1), 24));
+      }
     });
   }
 
   function getStitchedDrawCoords() {
     const out = [];
+    const anchorOffsets = [0];
     for (let i = 0; i < state.drawSegments.length; i++) {
       const seg = state.drawSegments[i];
       for (let j = 0; j < seg.length; j++) {
@@ -3096,30 +3810,148 @@
           out.push(pt);
         }
       }
+      anchorOffsets.push(Math.max(0, out.length - 1));
     }
-    return out;
+    return { coords: out, anchorOffsets };
   }
 
   function updateDrawUI() {
-    const coords = getStitchedDrawCoords();
+    const { coords } = getStitchedDrawCoords();
     let distKm = 0;
     for (let i = 1; i < coords.length; i++) {
       distKm += haversineMeters(coords[i - 1][0], coords[i - 1][1], coords[i][0], coords[i][1]) / 1000;
     }
     const n = state.drawVertices.length;
-    dom.drawStatsText.textContent = `${n} ${n === 1 ? 'punto' : 'puntos'} · ${distKm.toFixed(2)} km`;
-    dom.btnDrawUndo.disabled = n === 0;
+    const prefixTxt = state.drawEditCtx?.mode === 'segment' ? 'Tramo A–B: ' : state.drawEditCtx ? 'Editando: ' : '';
+    dom.drawStatsText.textContent = `${prefixTxt}${n} ${n === 1 ? 'punto' : 'puntos'} · ${distKm.toFixed(2)} km`;
+    dom.btnDrawUndo.disabled = state.drawHistory.length === 0 && (Boolean(state.drawEditCtx) || n === 0);
     dom.btnDrawFinish.disabled = n < 2;
+    if (state.drawEditCtx?.mode === 'segment') {
+      dom.btnDrawClearMid.disabled = n <= 2;
+    }
   }
 
   async function finishDrawMode() {
-    const coords = getStitchedDrawCoords();
-    if (coords.length < 2) return;
+    const { coords: editedCoords } = getStitchedDrawCoords();
+    if (editedCoords.length < 2) return;
+
+    const editCtx = state.drawEditCtx;
     const customName = dom.drawNameInput.value.trim();
-    const now = new Date();
-    const fallbackName = `Trazo ${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    cancelDrawMode();
-    await analyzeCoordsAsRoute(coords, customName || fallbackName, 'draw');
+
+    // Densificar segmento por segmento para conservar los índices exactos de las anclas
+    const denseCoords = [];
+    const anchorIndices = [0];
+    for (let i = 0; i < state.drawSegments.length; i++) {
+      const dSeg = densifyVertices(state.drawSegments[i], 35);
+      for (let j = i === 0 ? 0 : 1; j < dSeg.length; j++) {
+        denseCoords.push(dSeg[j]);
+      }
+      anchorIndices.push(Math.max(0, denseCoords.length - 1));
+    }
+
+    // Cerrar modo edición sin restaurar la versión vieja
+    state.drawEditCtx = null;
+    state.drawMode = false;
+    state.drawHistory = [];
+    state.drawVertices = [];
+    state.drawSegments = [];
+    state.drawLayerGroup.clearLayers();
+    state.drawRefLayerGroup.clearLayers();
+    dom.btnDraw.classList.remove('draw-active');
+    dom.drawBar.classList.add('hidden');
+    dom.bottomSheet.classList.remove('hidden');
+    dom.btnDrawClearMid.classList.add('hidden');
+    dom.btnDrawSaveMode.classList.add('hidden');
+
+    if (!editCtx) {
+      // Nueva ruta trazada desde cero
+      const now = new Date();
+      const fallbackName = `Trazo ${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      showToast('Calculando altimetría (DEM local)...', 4500);
+      const eles = await enrichElevations(denseCoords);
+      const points = denseCoords.map((c, idx) => ({ lat: c[0], lon: c[1], ele: eles[idx], dist: 0 }));
+      computeCumulativeDistances(points);
+      const stats = calcElevationStats(points, 0, points.length - 1);
+      const route = {
+        id: uid('route'),
+        name: customName || fallbackName,
+        points,
+        waypoints: [],
+        anchorIndices,
+        totalDistKm: stats.distKm,
+        totalGainM: stats.gainM,
+        totalLossM: stats.lossM,
+        reversed: false,
+        source: 'draw',
+        createdAt: Date.now()
+      };
+      await idbPut('routes', route);
+      await refreshRoutesList();
+      loadRoute(route, { fit: true, expandSheet: true });
+      showToast(
+        stats.hasEle
+          ? `Listo: ${stats.distKm.toFixed(2)} km · +${stats.gainM} m`
+          : `Listo: ${stats.distKm.toFixed(2)} km (sin DEM offline en esta zona)`
+      );
+      return;
+    }
+
+    // Guardar edición de ruta existente (completa o tramo A-B)
+    showToast('Guardando cambios y actualizando altimetría...', 4500);
+    const editedEles = await enrichElevations(denseCoords);
+    const editedPts = denseCoords.map((c, idx) => ({ lat: c[0], lon: c[1], ele: editedEles[idx], dist: 0 }));
+
+    let finalPts;
+    let finalAnchors = null;
+    if (editCtx.mode === 'segment') {
+      const pref = editCtx.prefixPts.map((p) => ({ lat: p.lat, lon: p.lon, ele: p.ele, dist: 0 }));
+      const suff = editCtx.suffixPts.map((p) => ({ lat: p.lat, lon: p.lon, ele: p.ele, dist: 0 }));
+      finalPts = pref.concat(editedPts, suff);
+    } else {
+      finalPts = editedPts;
+      finalAnchors = anchorIndices;
+    }
+
+    computeCumulativeDistances(finalPts);
+    const stats = calcElevationStats(finalPts, 0, finalPts.length - 1);
+    const orig = editCtx.origRoute;
+    const rawWpts = (orig.waypoints || []).map((w) => ({
+      name: w.name,
+      desc: w.desc || '',
+      lat: w.lat,
+      lon: w.lon,
+      ele: w.ele
+    }));
+    const waypoints = projectWaypointsOnRoute(finalPts, rawWpts);
+
+    const saveAsCopy = Boolean(editCtx.saveAsCopy);
+    const defaultName = saveAsCopy ? `${orig.name} (editada)` : orig.name;
+    const finalName = customName && customName !== orig.name
+      ? customName
+      : (saveAsCopy ? `${orig.name} (editada)` : (customName || defaultName));
+
+    const updatedRoute = {
+      ...orig,
+      id: saveAsCopy ? uid('route') : orig.id,
+      name: finalName,
+      points: finalPts,
+      waypoints,
+      anchorIndices: finalAnchors,
+      totalDistKm: stats.distKm,
+      totalGainM: stats.gainM,
+      totalLossM: stats.lossM,
+      createdAt: saveAsCopy ? Date.now() : (orig.createdAt || Date.now()),
+      updatedAt: Date.now()
+    };
+
+    await idbPut('routes', updatedRoute);
+    await refreshRoutesList();
+    loadRoute(updatedRoute, { fit: false, expandSheet: true });
+    showToast(
+      saveAsCopy
+        ? `Copia guardada: ${updatedRoute.name} (${stats.distKm.toFixed(1)} km)`
+        : `Ruta actualizada: ${stats.distKm.toFixed(1)} km · +${stats.gainM} m`
+    );
   }
 
   function onMapClick(e) {
@@ -4415,7 +5247,8 @@
     bindSheetDragGesture();
 
     dom.cardPace.addEventListener('click', () => {
-      state.paceIdx = (state.paceIdx + 1) % PACES.length;
+      const cur = Number.isInteger(state.paceIdx) ? state.paceIdx : 0;
+      state.paceIdx = (cur + 1) % PACES.length;
       localStorage.setItem('topogpx_pace', String(state.paceIdx));
       if (state.activeRoute) updateSelection(state.idxA, state.idxB);
     });
@@ -4468,6 +5301,7 @@
     });
 
     dom.btnReverseRoute.addEventListener('click', reverseActiveRoute);
+    dom.btnEditRoute.addEventListener('click', () => startEditActiveRoute(false));
 
     // Barra flotante: Trazado
     dom.btnDrawSnap.addEventListener('click', () => {
@@ -4478,6 +5312,13 @@
     dom.btnDrawGpsPt.addEventListener('click', () => {
       if (!state.gpsPos) return;
       addDrawVertex(state.gpsPos.lat, state.gpsPos.lon);
+    });
+    dom.btnDrawClearMid.addEventListener('click', clearSegmentMiddleVertices);
+    dom.btnDrawSaveMode.addEventListener('click', () => {
+      if (!state.drawEditCtx) return;
+      state.drawEditCtx.saveAsCopy = !state.drawEditCtx.saveAsCopy;
+      updateDrawSaveModeBtn();
+      showToast(state.drawEditCtx.saveAsCopy ? 'Se guardará como ruta nueva (copia)' : 'Se sobrescribirá la ruta actual');
     });
     dom.btnDrawCancel.addEventListener('click', cancelDrawMode);
     dom.btnDrawUndo.addEventListener('click', undoDrawVertex);
@@ -4598,6 +5439,9 @@
      24. ARRANQUE DE LA APLICACIÓN
      ----------------------------------------------------------------------- */
   async function init() {
+    // Sanear cualquier valor heredado de ritmo en localStorage (v1-v11)
+    state.paceIdx = parseSavedPaceIdx(localStorage.getItem('topogpx_pace'));
+    localStorage.setItem('topogpx_pace', String(state.paceIdx));
     applyTheme(state.theme);
     updateOnlineStatus();
     initMap();
